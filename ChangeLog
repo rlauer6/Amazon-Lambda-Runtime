@@ -1,3 +1,45 @@
+Mon Dec 28 04:08:00 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[2.2.3]:
+	* VERSION: bump
+	* release-notes.md: updated
+	* release-notes/release-notes-2.2.3.md: new
+	* project.mk
+	(install): new
+
+	[build system]: updated by CPAN::Maker::Bootstrapper
+	* .gitignore
+	* .includes/add-plugin.mk
+	* .includes/build-init.mk
+	* .includes/builder.mk
+	* .includes/test.mk
+	* .includes/bash-completion.mk
+	* .includes/git.mk
+	* .includes/help.mk
+	* .includes/local.mk
+	* .includes/perl.mk
+	* .includes/update.mk
+	* .includes/version.mk
+	* Makefile
+	* .includes/bootstrap.mk
+	* .includes/publish.mk: likewise
+	* config.mk
+
+	[code]:
+	* requires
+	- remove packages that are included in packages already listed
+	* bin/plambda.pl.in: POD update
+	* lib/Amazon/Lambda/Runtime/Context.pm.in: likewise
+	* lib/Amazon/Lambda/Runtime/Event.pm.in: likewise
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- likewise
+	- add $EVENT_ALB to export list
+	(run)
+	- return $response if defined
+
+	[tests]:
+	* test-requires: -Test::More is core
+
 Fri Aug 21 11:04:48 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[2.2.2]:
@@ -49,7 +91,7 @@ Mon Jun 29 09:23:07 2026  Rob Lauer  <rclauer@gmail.com>
 	* release-notes.md: updated
 	* release-notes/release-notes-2.2.0.md: new
 	* .gitignore: +*.*perl-version
-	* VERSION: modified
+	* VERSION: bump
 	* docker/Dockerfile: new
 	* project.mk: new
 
