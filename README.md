@@ -212,7 +212,8 @@ requirements.
     new(%options)
 
 Constructor for the runtime object. You can override this but **must**
-call `SUPER::new`.
+call `SUPER::new`. If your initialization fails, `die`. The error is
+reported to Lambda as an initialization error.
 
 - loglevel
 
@@ -287,8 +288,9 @@ process.
 
     send_init_error($message, $type)
 
-Reports an initialization error. Call from your `new()` override if
-initialization fails and the function should not proceed to the event loop.
+Reports an initialization error. You don't normally need to call this. If
+initialization fails, `die` in your `new()` override. `plambda.pl` will
+report the error to Lambda and exit without entering the event loop.
 
 ## next\_event
 

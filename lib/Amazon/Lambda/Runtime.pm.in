@@ -613,7 +613,8 @@ requirements.
  new(%options)
 
 Constructor for the runtime object. You can override this but B<must>
-call C<SUPER::new>.
+call C<SUPER::new>. If your initialization fails, C<die>. The error is
+reported to Lambda as an initialization error.
 
 =over 4
 
@@ -703,8 +704,9 @@ process.
 
  send_init_error($message, $type)
 
-Reports an initialization error. Call from your C<new()> override if
-initialization fails and the function should not proceed to the event loop.
+Reports an initialization error. You don't normally need to call this. If
+initialization fails, C<die> in your C<new()> override. C<plambda.pl> will
+report the error to Lambda and exit without entering the event loop.
 
 =head2 next_event
 

@@ -1,3 +1,7 @@
+# ./bin/plambda.pl.in
+./bin/plambda.pl: \
+    ./lib/Amazon/Lambda/Runtime.pm
+
 # ./lib/Amazon/Lambda/Runtime.pm.in
 ./lib/Amazon/Lambda/Runtime.pm: \
     ./lib/Amazon/Lambda/Runtime/Context.pm \

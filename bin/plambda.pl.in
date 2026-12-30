@@ -3,46 +3,70 @@
 use strict;
 use warnings;
 
+use Amazon::Lambda::Runtime;
 use English qw(-no_match_vars);
-use Data::Dumper;
 
 ########################################################################
 sub main {
 ########################################################################
-  my ($lambda) = @_;
+  my $lambda_module = $ENV{LAMBDA_MODULE} // q{};
+  $lambda_module =~ s/[.]pm\z//xsm;
 
-  ($lambda) = eval {
+  local $ENV{_HANDLER} = "$lambda_module.handler";
 
-    die "no LAMBDA_MODULE defined in environment!\n"
-      if !$ENV{LAMBDA_MODULE};
+  my $lambda = eval { return create_lambda($lambda_module); };
 
-    my $lambda_module = $ENV{LAMBDA_MODULE};
-
-    if ( $lambda_module =~ /::/xsm ) {
-      $lambda_module =~ s/::/\//xsmg;
-      $lambda_module = "$lambda_module.pm";
-    }
-    elsif ( $lambda_module !~ /[.]pm$/xsm ) {
-      $lambda_module = "$lambda_module.pm";
-    }
-
-    require $lambda_module;
-
-    return split /[.]pm\z/xsm, $ENV{LAMBDA_MODULE};
-  };
-
-  if ( !$lambda || $EVAL_ERROR ) {
-    print {*STDERR} "ERROR: Could not initialize runtime\n$EVAL_ERROR\n";
-    print {*STDERR} Dumper( [ env => \%ENV ] );
-
-    return 1;
+  if ( !$lambda ) {
+    return init_error($EVAL_ERROR);
   }
 
-  print {*STDERR} "invoking $lambda.handler\n";
+  print {*STDERR} "invoking $lambda_module.handler\n";
 
-  local $ENV{_HANDLER} = "$lambda.handler";
+  # not in the eval - an error here is not an initialization error
+  return $lambda->run;
+}
 
-  return $lambda->new->run;
+########################################################################
+sub create_lambda {
+########################################################################
+  my ($lambda_module) = @_;
+
+  die "no LAMBDA_MODULE defined in environment!\n"
+    if !$lambda_module;
+
+  my $file = $lambda_module;
+  $file =~ s/::/\//xsmg;
+
+  require "$file.pm";
+
+  my $lambda = $lambda_module->new;
+
+  die "$lambda_module->new did not return an object\n"
+    if !$lambda;
+
+  return $lambda;
+}
+
+########################################################################
+# Never log the environment. It has the function's AWS credentials.
+########################################################################
+sub init_error {
+########################################################################
+  my ($err) = @_;
+
+  $err = "$err";  # may be an object
+
+  print {*STDERR} "ERROR: Could not initialize runtime\n$err\n";
+
+  # The handler's object may not exist, so use our own. A problem here must
+  # not hide the original error.
+  my $sent = eval { return Amazon::Lambda::Runtime->new->send_init_error( $err, 'Runtime.InitError' ); };
+
+  if ( !$sent ) {
+    print {*STDERR} "ERROR: Could not report the error to Lambda\n$EVAL_ERROR\n";
+  }
+
+  return 1;
 }
 
 exit main(@ARGV);
@@ -67,6 +91,10 @@ Runtime driver used by C<bootstrap>. Loads the Perl module named by
 the C<LAMBDA_MODULE> environment variable, sets C<_HANDLER> to the
 module's C<handler> method, constructs the runtime object, and enters
 the Lambda Runtime API event loop.
+
+If the module cannot be loaded or its C<new()> dies, the error is logged,
+reported to Lambda as an initialization error, and the script exits with a
+status of 1.
 
 =head1 AUTHOR
 

@@ -1,5 +1,17 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.2.4-1]:
+
+	[code]:
+	* bin/plambda.pl.in
+	- pod
+	(main): do not log the environment, it has credentials
+	(create_lambda, init_error): new - report errors to Lambda
+	* lib/Amazon/Lambda/Runtime.pm.in: pod
+
+	[tests]:
+	* t/runtime-api.t: new
+
 	[2.2.4]:
 
 	* VERSION: bump
