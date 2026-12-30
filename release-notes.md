@@ -1,1 +1,1 @@
-release-notes/release-notes-2.2.2.md
+release-notes/release-notes-2.3.0.md

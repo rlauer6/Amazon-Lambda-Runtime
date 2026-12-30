@@ -185,9 +185,10 @@ chunked HTTP transfer encoding via [Amazon::Lambda::Runtime::Writer](https://met
     }
 
 Streaming requires a Lambda Function URL configured with
-`InvokeMode=RESPONSE_STREAM` or API Gateway HTTP API with streaming
-enabled. Direct CLI invocations, SQS, SNS, S3, and EventBridge triggers
-do not support streaming.
+`InvokeMode=RESPONSE_STREAM` or an API Gateway REST API with
+streaming +enabled. API Gateway requires `http_response`. Direct CLI
+invocations, SQS, SNS, S3, and EventBridge triggers do not support
+streaming.
 
 To set the HTTP status, the content type or other headers, call
 `http_response` before you write:

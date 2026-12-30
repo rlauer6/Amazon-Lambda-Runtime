@@ -1,6 +1,12 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
+	[2.3.0]:
+	* VERSION: bump
+	* test-requires: JSON 4.10, -JSON:PP (core)
+	* cpanfile: generated
+	* release-notes.md: updated
+	* release-notes/release-notes-2.3.0.md: new
 
-	[2.2.4.11]:
+	[2.2.4-11]:
 
 	[build-ci]:
 	* .github/workflows/build.yml: new
@@ -14,7 +20,7 @@ Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 	- add LICENSE to distribution
 
 	[2.2.4-9]:
-	* release.mk: removed
+	* release-notes.mk: removed
 	* version.mk: removed
 	* t/00-runtime.t: removed
 	* requires: -Date::Format
