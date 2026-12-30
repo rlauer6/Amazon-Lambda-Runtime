@@ -10,6 +10,7 @@ use Log::Log4perl qw(:easy);
 use MIME::Base64 qw(encode_base64);
 use Test::More;
 
+use Amazon::Lambda::Runtime::Context;
 use Amazon::Lambda::Runtime::Event;
 
 ########################################################################
@@ -132,6 +133,29 @@ subtest 'ALB' => sub {
   foreach my $body ( $text, "\xc3\xa9 \xe2\x98\xba" ) {
     is( $alb->_alb_response( 200, $body )->{body}, $text, 'string body: bytes or characters' );
   }
+};
+
+########################################################################
+subtest 'ALB errors are private' => sub {
+########################################################################
+  no warnings qw(once redefine); ## no critic
+
+  local *My::ALB::on_request = sub { die "no access for db_user\n"; };
+
+  my $context = Amazon::Lambda::Runtime::Context->new( { headers => { 'lambda-runtime-aws-request-id' => 'id-1' } } );
+
+  foreach my $test ( [ $context, { request_id => 'id-1' } ], [ undef, {} ] ) {
+    my $response = decode_json( My::ALB->new( event => {}, logger => $logger, context => $test->[0] )->process );
+
+    is( $response->{statusCode}, 500, 'status' );
+    is_deeply(
+      decode_json( $response->{body} ),
+      { error => '500 Internal Server Error', %{ $test->[1] } },
+      $test->[0] ? 'client only gets the request id' : 'there may be no context'
+    );
+  }
+
+  like( $appender->string, qr/request_id=id-1\son_request\sfailed:\sno\saccess\sfor\sdb_user/xsm, 'error is logged' );
 };
 
 done_testing;

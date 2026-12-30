@@ -1,5 +1,4 @@
 requires "Class::Accessor::Fast", "0.51";
-requires "Date::Format", "2.24";
 requires "HTTP::Tiny", "0.088";
 requires "JSON", "4.10";
 requires "JSON", "4.11";

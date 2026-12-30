@@ -355,6 +355,10 @@ as UTF-8, so log and print characters, not bytes. Log levels
 from least to most verbose: `fatal`, `error`, `warn`, `info`,
 `debug`, `trace`. Default is `info`.
 
+For each event `info` only logs the request id and the source of the
+event. `debug` logs all of the event, the response and the headers, which
+may include passwords, cookies or personal information.
+
 Set `LOG_LEVEL` in your Lambda configuration to change the level at
 runtime without redeploying:
 

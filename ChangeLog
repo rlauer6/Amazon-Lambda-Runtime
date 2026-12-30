@@ -1,4 +1,23 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
+	[2.2.4-9]:
+	* release.mk: removed
+	* version.mk: removed
+	* t/00-runtime.t: removed
+	* requires: -Date::Format
+	* cpanfile: generated
+	* lib/Amazon/Lambda/Runtime.pm.in: -Date::Format
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- pod
+	(next_event): log the request id and source, not the event
+	* lib/Amazon/Lambda/Runtime/Event/ALB.pm.in
+	- pod
+	(process): do not send the exception to the client, log the request id
+
+	[tests]:
+	* t/runtime-api.t: event logging
+	* t/events.t: ALB errors
 
 	[2.2.4-8]:
 

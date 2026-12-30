@@ -8,7 +8,6 @@ use Amazon::Lambda::Runtime::Event qw(:all);
 use Amazon::Lambda::Runtime::Util qw(exception_message from_utf8 to_utf8);
 use Amazon::Lambda::Runtime::Writer;
 use Data::Dumper;
-use Date::Format;
 use English qw(-no_match_vars);
 use HTTP::Tiny;
 use Log::Log4perl;
@@ -365,12 +364,6 @@ sub next_event {
 
   $self->set_event( decode_json $rsp->{content} );
 
-  $self->get_logger->info(
-    sub {
-      return Dumper( [ event => $self->get_event ] );
-    }
-  );
-
   my $headers = $rsp->{headers};
 
   # set context object
@@ -387,6 +380,12 @@ sub next_event {
   # get request id
   my $request_id = $headers->{'lambda-runtime-aws-request-id'};
   $self->set_request_id($request_id);
+
+  # An event can have passwords, cookies and personal information. run()
+  # logs all of it, but only for debug. An event can be anything, so it may
+  # not have a source.
+  my $source = eval { return Amazon::Lambda::Runtime::Event->detect_source( $self->get_event ); };
+  $self->get_logger->info( sprintf 'request_id=%s source=%s', $request_id // q{}, $source || 'unknown' );
 
   $self->get_logger->debug(
     sub {
@@ -882,6 +881,10 @@ Output to C<STDERR> is captured in the CloudWatch log stream. It is encoded
 as UTF-8, so log and print characters, not bytes. Log levels
 from least to most verbose: C<fatal>, C<error>, C<warn>, C<info>,
 C<debug>, C<trace>. Default is C<info>.
+
+For each event C<info> only logs the request id and the source of the
+event. C<debug> logs all of the event, the response and the headers, which
+may include passwords, cookies or personal information.
 
 Set C<LOG_LEVEL> in your Lambda configuration to change the level at
 runtime without redeploying:

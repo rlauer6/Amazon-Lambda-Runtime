@@ -64,14 +64,18 @@ sub process {
 
   my $result = eval { $self->on_request( $method, $path, $params, $event ) };
 
-  if ($EVAL_ERROR) {
-    $self->get_logger->error( sprintf 'on_request failed: %s', $EVAL_ERROR );
+  if ( my $err = $EVAL_ERROR ) {
+    my $context    = $self->get_context;
+    my $request_id = $context ? $context->get_aws_request_id : undef;
 
+    $self->get_logger->error( sprintf 'request_id=%s on_request failed: %s', $request_id // q{}, exception_message($err) );
+
+    # The client may be anyone. The request id is enough to find the error.
     return encode_json(
       $self->_alb_response(
         500,
-        { error   => _status_description(500),
-          message => $EVAL_ERROR
+        { error => _status_description(500),
+          $request_id ? ( request_id => $request_id ) : (),
         }
       )
     );
@@ -223,8 +227,11 @@ C<headers>, C<isBase64Encoded>, C<body>).
 =head2 process
 
 Parses the ALB event, calls C<on_request>, and returns the ALB
-response JSON. Any exception from C<on_request> is caught and
-returned as a 500 response.
+response JSON. Any exception from C<on_request> is caught and logged.
+The client gets a 500 response with the request id, not the message, which
+might have something in it that should not be public. Search the log for the
+request id to find the error. Catch your own exceptions if you want to send
+something else.
 
 =head2 on_request
 

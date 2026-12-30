@@ -610,6 +610,26 @@ subtest 'init errors can be objects and have any character' => sub {
 };
 
 ########################################################################
+subtest 'events are only logged for debug' => sub {
+########################################################################
+  my $event = '{"test":"zero","Records":[{"eventSource":"aws:sqs","body":"private"}]}';
+
+  my ($stderr) = invoke( 'zero', event => $event );
+  unlike( $stderr, qr/private/xsm, 'info: event is not logged' );
+  like( $stderr, qr/request_id=id-1\ssource=aws:sqs$/xsm, 'info: request id and source' );
+
+  ($stderr) = invoke('zero');
+  like( $stderr, qr/request_id=id-1\ssource=unknown$/xsm, 'info: other events' );
+
+  my @sent;
+  ( $stderr, @sent ) = invoke( 'zero', event => '{"test":"zero","Records":"not ours"}' );
+  is( $sent[0]->{path}, 'response', 'any event is passed to the handler' );
+
+  ($stderr) = invoke( 'zero', event => $event, env => { LOG_LEVEL => 'debug' } );
+  like( $stderr, qr/private/xsm, 'debug: event is logged' );
+};
+
+########################################################################
 subtest 'proxies are not used' => sub {
 ########################################################################
   foreach my $var (qw(http_proxy HTTP_PROXY all_proxy)) {
