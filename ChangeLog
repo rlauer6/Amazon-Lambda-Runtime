@@ -1,4 +1,11 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[2.2.4-10]:
+	* LICENSE: new
+	* buildspec.yml
+	- minimum Perl version is 5.16
+	- add LICENSE to distribution
+
 	[2.2.4-9]:
 	* release.mk: removed
 	* version.mk: removed
