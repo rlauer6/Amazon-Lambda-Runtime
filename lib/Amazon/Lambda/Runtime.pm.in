@@ -5,6 +5,7 @@ use warnings;
 
 use Amazon::Lambda::Runtime::Context;
 use Amazon::Lambda::Runtime::Event qw(:all);
+use Amazon::Lambda::Runtime::Util qw(exception_message to_utf8);
 use Amazon::Lambda::Runtime::Writer;
 use Data::Dumper;
 use Date::Format;
@@ -190,16 +191,25 @@ sub run {
       my $err = $EVAL_ERROR;
 
       if ($err) {
-        $self->get_logger->error($err);
+        $self->get_logger->error( exception_message($err) );
         $self->send_invocation_error( $err, 'Exception' );
       }
       elsif ( ref $response eq 'CODE' ) {
         $self->get_logger->debug('streaming response');
         $self->send_streaming_response($response);
       }
+      elsif ( ref $response ) {
+        $err = sprintf 'handler returned a reference (%s), not a string or a coderef', ref $response;
+        $self->get_logger->error($err);
+        $self->send_invocation_error( $err, 'Runtime.InvalidResponse' );
+      }
       elsif ( defined $response ) {
         $self->get_logger->debug( sub { return Dumper( [ response => $response ] ) } );
-        $self->send_invocation_response($response);
+
+        # otherwise the caller waits until the function times out
+        if ( !$self->send_invocation_response($response) ) {
+          $self->send_invocation_error( 'could not send the response', 'Runtime.ResponseError' );
+        }
       }
     }
   }
@@ -316,6 +326,8 @@ sub send_invocation_response {
 ########################################################################
   my ( $self, $response ) = @_;
 
+  $response = to_utf8($response);
+
   my $url = sprintf
     $INVOCATION_RESPONSE,
     $ENV{AWS_LAMBDA_RUNTIME_API},
@@ -330,6 +342,9 @@ sub send_invocation_response {
 
   if ( $result->{success} ) {
     $self->get_logger->debug( 'successfully sent response [' . $response . ']' );
+  }
+  else {
+    $self->_log_failure( 'send the response', $result );
   }
 
   return $result->{success};
@@ -370,21 +385,35 @@ sub _post_error {
 
   my ( $url, $error_message, $error_type ) = @args{qw(url message type)};
 
-  my $error = { errorMessage => $error_message, errorType => $error_type };
+  my $error = encode_json( { errorMessage => exception_message($error_message), errorType => $error_type } );
 
   my $result = $self->get_ua->post(
     $url,
-    { content => to_json($error),
+    { content => $error,
       headers => { 'Content-Type' => 'application/json' }
     }
   );
 
   if ( $result->{success} ) {
-    $self->get_logger->debug( 'successfully sent error [' . to_json( $error, { pretty => 1 } ) );
+    $self->get_logger->debug( 'successfully sent error [' . $error . ']' );
     $self->get_logger->debug( Dumper [$result] );
+  }
+  else {
+    $self->_log_failure( 'send the error', $result );
   }
 
   return $result->{success};
+}
+
+########################################################################
+sub _log_failure {
+########################################################################
+  my ( $self, $action, $result ) = @_;
+
+  $self->get_logger->error( sprintf 'could not %s: %s %s %s', $action,
+    map { $_ // q{} } @{$result}{qw(status reason content)} );
+
+  return;
 }
 
 1;
@@ -467,7 +496,8 @@ The runtime wraps your handler in an C<eval> block.
 
 If your handler B<dies>, the runtime catches the exception and
 automatically reports C<$EVAL_ERROR> to the Lambda service as a function
-error.
+error. You can throw a string, an object or a reference. See
+L<Amazon::Lambda::Runtime::Util/exception_message>.
 
 =item *
 
@@ -649,12 +679,17 @@ Return values:
 
 =item 2. C<undef> - assumes the handler sent its own response.
 
-=item 3. A string - sent as the invocation response.
+=item 3. A string - sent as the invocation response. It can be UTF-8 bytes,
+from C<encode_json>, or characters, from C<to_json>.
 
 =item 4. A coderef - triggers a streaming response via
 L<Amazon::Lambda::Runtime::Writer>.
 
 =back
+
+Any other reference is an error. If you have a hash or an array, return
+C<encode_json> of it. If Lambda does not accept a response, because it is
+too large for example, the reason is logged and reported as a function error.
 
 =head2 register_event_handler
 
@@ -698,7 +733,7 @@ The main event loop. Polls for events and invokes the handler for each.
 
 Sends a structured error to the Lambda service. Preferred over throwing
 an exception when you want graceful error reporting without aborting the
-process.
+process. C<$message> can be anything that you can throw.
 
 =head2 send_init_error
 
@@ -718,7 +753,8 @@ Internal. Polls the Lambda Runtime API for the next event.
 
  send_invocation_response($response)
 
-Internal. Sends a response string to the Lambda service.
+Internal. Sends a response string to the Lambda service. Returns false, and
+logs the reason, if Lambda does not accept it.
 
 =head2 send_streaming_response
 
@@ -782,6 +818,8 @@ L<Amazon::Lambda::Runtime::Event::SNS> - event handler class for SNS
 L<Amazon::Lambda::Runtime::Event::SQS> - event handler class for SQS
 
 L<Amazon::Lambda::Runtime::Context> - Lambda context object
+
+L<Amazon::Lambda::Runtime::Util> - text and exception functions
 
 =head1 AUTHOR
 

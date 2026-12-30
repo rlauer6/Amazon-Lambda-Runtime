@@ -1,0 +1,167 @@
+package Amazon::Lambda::Runtime::Util;
+
+use strict;
+use warnings;
+
+use JSON::PP;
+use overload ();
+use Scalar::Util qw(blessed);
+
+use parent qw(Exporter);
+
+our @EXPORT_OK = qw(exception_message from_utf8 to_utf8);
+
+our $VERSION = '@PACKAGE_VERSION@';
+
+my $JSON = JSON::PP->new->canonical->allow_nonref->allow_blessed->convert_blessed;
+
+########################################################################
+# Bytes to send. A string that is already UTF-8 is not encoded again.
+########################################################################
+sub to_utf8 {
+########################################################################
+  my ($text) = @_;
+
+  $text = from_utf8($text);
+  utf8::encode($text);
+
+  return $text;
+}
+
+########################################################################
+# Characters. A string that is not UTF-8 must be characters already.
+########################################################################
+sub from_utf8 {
+########################################################################
+  my ($text) = @_;
+
+  my $bytes = $text;
+
+  return $bytes
+    if utf8::downgrade( $bytes, 1 ) && utf8::decode($bytes);
+
+  return $text;
+}
+
+########################################################################
+# Always returns a string, whatever was thrown
+########################################################################
+sub exception_message {
+########################################################################
+  my ($err) = @_;
+
+  return 'unknown error'
+    if !defined $err;
+
+  return from_utf8($err)
+    if !ref $err;
+
+  my $message = blessed $err ? _object_message($err) : eval { return $JSON->encode($err); };
+
+  # the class and address, if there is nothing better
+  return from_utf8( $message // overload::StrVal($err) );
+}
+
+########################################################################
+sub _object_message {
+########################################################################
+  my ($err) = @_;
+
+  if ( overload::Method( $err, q{""} ) ) {
+    my $message = eval { return "$err"; };
+
+    return $message
+      if defined $message;
+  }
+
+  foreach my $method (qw(get_message_raw get_message message error as_string)) {
+    my $message = eval { return $err->$method; };
+
+    # it may be an object too
+    $message = eval { return defined $message ? "$message" : undef; };
+
+    return $message
+      if defined $message;
+  }
+
+  return;
+}
+
+1;
+
+__END__
+
+=pod
+
+=encoding utf8
+
+=head1 NAME
+
+Amazon::Lambda::Runtime::Util - functions shared by the runtime's classes
+
+=head1 SYNOPSIS
+
+ use Amazon::Lambda::Runtime::Util qw(exception_message to_utf8);
+
+ my $message = exception_message($EVAL_ERROR);
+
+ print {*STDERR} to_utf8($message);
+
+=head1 DESCRIPTION
+
+Text is characters inside of Perl and UTF-8 bytes when it is sent to
+Lambda. These functions convert between the two when it is not known which
+one a string has. Nothing is exported by default.
+
+A string of characters that looks like UTF-8, such as the two characters
+C<U+00C3 U+00A9>, cannot be distinguished from bytes and is treated as
+bytes.
+
+=head1 FUNCTIONS
+
+=head2 exception_message
+
+ exception_message($err)
+
+Returns a string of characters that describes an exception. If C<$err> is:
+
+=over 4
+
+=item * a string - the string
+
+=item * an object - its string if it overloads C<"">, or else the value of
+the first of these methods that returns one: C<get_message_raw>,
+C<get_message>, C<message>, C<error>, C<as_string>
+
+=item * any other reference - JSON
+
+=back
+
+If none of those work, returns the class or type of reference and its
+address.
+
+=head2 from_utf8
+
+ from_utf8($string)
+
+Returns a string of characters. If C<$string> is not valid UTF-8 it is
+returned as is.
+
+=head2 to_utf8
+
+ to_utf8($string)
+
+Returns UTF-8 bytes. If C<$string> is already valid UTF-8 it is returned as
+is.
+
+=head1 AUTHOR
+
+Rob Lauer - <rlauer@treasurersbriefcase.com>
+
+=head1 LICENSE
+
+(c) Copyright 2019-2026 Robert C. Lauer. All rights reserved. This
+module is free software. It may be used, redistributed and/or
+modified under the same terms as Perl itself.
+
+=cut

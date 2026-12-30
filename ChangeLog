@@ -1,5 +1,27 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.2.4-2]:
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime/Util.pm.in: new
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- pod
+	(run)
+	- report an error if a handler returns a hash or an array
+	- report an error if the response was not accepted
+	(send_invocation_response): send UTF-8, log failures
+	(_post_error): send UTF-8, errorMessage is always a string, log failures
+	(_log_failure): new
+	* lib/Amazon/Lambda/Runtime/Event/ALB.pm.in
+	(_exception_message): moved to Amazon::Lambda::Runtime::Util
+	* bin/plambda.pl.in
+	(init_error): use exception_message
+
+	[tests]:
+	* t/util.t: new
+	* t/runtime-api.t: responses, errors and exception objects
+
+
 	[2.2.4-1]:
 
 	[code]:

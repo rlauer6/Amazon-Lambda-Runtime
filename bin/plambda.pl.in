@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use Amazon::Lambda::Runtime;
+use Amazon::Lambda::Runtime::Util qw(exception_message to_utf8);
 use English qw(-no_match_vars);
 
 ########################################################################
@@ -54,9 +55,7 @@ sub init_error {
 ########################################################################
   my ($err) = @_;
 
-  $err = "$err";  # may be an object
-
-  print {*STDERR} "ERROR: Could not initialize runtime\n$err\n";
+  print {*STDERR} to_utf8( sprintf "ERROR: Could not initialize runtime\n%s\n", exception_message($err) );
 
   # The handler's object may not exist, so use our own. A problem here must
   # not hide the original error.

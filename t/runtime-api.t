@@ -48,7 +48,7 @@ sub write_module {
 ########################################################################
 sub answer_request {
 ########################################################################
-  my ( $client, $status ) = @_;
+  my ( $client, %args ) = @_;
 
   local $RS = "\r\n";
 
@@ -72,14 +72,32 @@ sub answer_request {
     read $client, $body, $length;
   }
 
-  print {$client} "HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+  my $status  = $args{status} // '202 Accepted';
+  my $headers = q{};
+  my $content = q{};
+
+  if ( $path =~ /\/next\z/xsm && defined $args{event} ) {
+    $status  = '200 OK';
+    $headers = "Lambda-Runtime-Aws-Request-Id: id-1\r\n";
+    $content = $args{event};
+  }
+  elsif ( $path =~ /\/next\z/xsm && $args{next_status} ) {
+    $status = $args{next_status};
+  }
+  elsif ( $path =~ /\/response\z/xsm && $args{response_status} ) {
+    $status = $args{response_status};
+  }
+
+  printf {$client} "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s", $status, $headers, length $content,
+    $content;
   close $client;
 
   return { method => $method, path => $path, body => $body };
 }
 
 ########################################################################
-# Returns the exit status, STDERR and the requests that were received
+# Returns the exit status, STDERR and the requests that were received. An
+# event is only sent once. The next time plambda.pl gets an error and exits.
 ########################################################################
 sub run_plambda {
 ########################################################################
@@ -127,7 +145,12 @@ sub run_plambda {
     }
 
     while ( $select->can_read( $exited ? 0 : 0.1 ) ) {
-      push @requests, answer_request( scalar $server->accept, $args{status} // '202 Accepted' );
+      push @requests, answer_request( scalar $server->accept, %args );
+
+      if ( defined $args{event} && $requests[-1]->{path} =~ /\/next\z/xsm ) {
+        delete $args{event};
+        $args{next_status} = '500 Error';
+      }
     }
   }
 
@@ -214,6 +237,119 @@ subtest 'errors after initialization are not init errors' => sub {
       'only asked for an event'
     );
   }
+};
+
+########################################################################
+# What a handler returns or throws, and what Lambda gets
+########################################################################
+write_module( Handler => <<"END_OF_CODE");
+$parent
+use utf8;
+use JSON;
+
+my %RESULT = (
+  bytes      => sub { return encode_json( { name => 'é ☺' } ); },
+  latin1     => sub { return to_json( { name => 'é' } ); },
+  characters => sub { return to_json( { name => 'é ☺' } ); },
+  zero       => sub { return 0; },
+  empty      => sub { return q{}; },
+  nothing    => sub { return; },
+  hash       => sub { return { name => 'x' }; },
+  die        => sub { die "é ☺\\n"; },
+  die_hash   => sub { die { code => 1 }; },
+  die_object => sub { die bless { text => 'é ☺' }, 'My::Exception'; },
+  die_opaque => sub { die bless {}, 'My::Opaque'; },
+);
+
+sub handler { my ( \$self, \$event ) = \@_; return \$RESULT{ \$event->{test} }->(); }
+
+sub My::Exception::message { return \$_[0]->{text}; }
+END_OF_CODE
+
+########################################################################
+sub invoke {
+########################################################################
+  my ( $test, %args ) = @_;
+
+  my ( $status, $stderr, @requests ) = run_plambda( 'Handler', event => qq({"test":"$test"}), %args );
+
+  my @sent = grep { $_->{method} eq 'POST' } @requests;
+
+  foreach my $request (@sent) {
+    $request->{path} =~ s/\A.*\/id-1\///xsm;
+  }
+
+  # it asked for another event, so it survived
+  is( ( scalar grep { $_->{method} eq 'GET' } @requests ), 2, "$test: ready for the next event" );
+
+  return ( $stderr, @sent );
+}
+
+########################################################################
+subtest 'responses' => sub {
+########################################################################
+  my %expected = (
+    bytes      => qq({"name":"\xc3\xa9 \xe2\x98\xba"}),
+    latin1     => qq({"name":"\xc3\xa9"}),
+    characters => qq({"name":"\xc3\xa9 \xe2\x98\xba"}),
+    zero       => '0',
+    empty      => q{},
+  );
+
+  foreach my $test ( sort keys %expected ) {
+    my ( undef, @sent ) = invoke($test);
+    is_deeply( \@sent, [ { method => 'POST', path => 'response', body => $expected{$test} } ], $test );
+  }
+
+  my ( undef, @sent ) = invoke('nothing');
+  is_deeply( \@sent, [], 'nothing is sent for undef' );
+};
+
+########################################################################
+subtest 'errors' => sub {
+########################################################################
+  my %expected = (
+    die        => [ Exception                 => qr/\A\x{e9}\s\x{263a}$/xsm ],
+    die_hash   => [ Exception                 => qr/\A[{]"code":1[}]\z/xsm ],
+    die_object => [ Exception                 => qr/\A\x{e9}\s\x{263a}\z/xsm ],
+    die_opaque => [ Exception                 => qr/\AMy::Opaque=HASH/xsm ],
+    hash       => [ 'Runtime.InvalidResponse' => qr/returned\sa\sreference\s[(]HASH[)]/xsm ],
+  );
+
+  foreach my $test ( sort keys %expected ) {
+    my ( $stderr, @sent )    = invoke($test);
+    my ( $type,   $message ) = @{ $expected{$test} };
+
+    is_deeply( [ map { $_->{path} } @sent ], ['error'], "$test: one error" )
+      or next;
+
+    my $error = decode_json( $sent[0]->{body} );
+    is( $error->{errorType}, $type, "$test: type" );
+    like( $error->{errorMessage}, $message, "$test: message" );
+  }
+};
+
+########################################################################
+subtest 'response is not accepted' => sub {
+########################################################################
+  my ( $stderr, @sent ) = invoke( 'bytes', response_status => '413 Too Large' );
+
+  is_deeply( [ map { $_->{path} } @sent ], [qw(response error)], 'an error is reported' );
+  is( decode_json( $sent[-1]->{body} )->{errorType}, 'Runtime.ResponseError', 'error type' );
+  like( $stderr, qr/could\snot\ssend\sthe\sresponse:\s413\sToo\sLarge/xsm, 'and the reason is logged' );
+};
+
+########################################################################
+subtest 'init errors can be objects and have any character' => sub {
+########################################################################
+  write_module( DieMessage => qq{$parent\nuse utf8;\nsub new { die bless {}, 'My::E'; }\nsub My::E::message { return '☺'; }} );
+
+  my ( $status, $stderr, @requests ) = run_plambda('DieMessage');
+
+  is( $status,                                             1,          'exit status' );
+  is( decode_json( $requests[0]->{body} )->{errorMessage}, "\x{263a}", 'reported to Lambda' );
+  like( $stderr, qr/\xe2\x98\xba/xsm, 'logged' );
+  unlike( $stderr, qr/Wide\scharacter/xsm, 'without a warning' );
 };
 
 done_testing;

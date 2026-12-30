@@ -83,7 +83,8 @@ The runtime wraps your handler in an `eval` block.
 
 - If your handler **dies**, the runtime catches the exception and
 automatically reports `$EVAL_ERROR` to the Lambda service as a function
-error.
+error. You can throw a string, an object or a reference. See
+["exception\_message" in Amazon::Lambda::Runtime::Util](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AUtil#exception_message).
 - For more controlled error reporting without crashing the process, use
 `send_invocation_error($message, $type)`.
 
@@ -240,9 +241,14 @@ Return values:
 
 - 1. `die` - Lambda reports a function error.
 - 2. `undef` - assumes the handler sent its own response.
-- 3. A string - sent as the invocation response.
+- 3. A string - sent as the invocation response. It can be UTF-8 bytes,
+from `encode_json`, or characters, from `to_json`.
 - 4. A coderef - triggers a streaming response via
 [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AWriter).
+
+Any other reference is an error. If you have a hash or an array, return
+`encode_json` of it. If Lambda does not accept a response, because it is
+too large for example, the reason is logged and reported as a function error.
 
 ## register\_event\_handler
 
@@ -282,7 +288,7 @@ The main event loop. Polls for events and invokes the handler for each.
 
 Sends a structured error to the Lambda service. Preferred over throwing
 an exception when you want graceful error reporting without aborting the
-process.
+process. `$message` can be anything that you can throw.
 
 ## send\_init\_error
 
@@ -302,7 +308,8 @@ Internal. Polls the Lambda Runtime API for the next event.
 
     send_invocation_response($response)
 
-Internal. Sends a response string to the Lambda service.
+Internal. Sends a response string to the Lambda service. Returns false, and
+logs the reason, if Lambda does not accept it.
 
 ## send\_streaming\_response
 
@@ -366,6 +373,8 @@ and IAM permission checker
 [Amazon::Lambda::Runtime::Event::SQS](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AEvent%3A%3ASQS) - event handler class for SQS
 
 [Amazon::Lambda::Runtime::Context](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AContext) - Lambda context object
+
+[Amazon::Lambda::Runtime::Util](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AUtil) - text and exception functions
 
 # AUTHOR
 
