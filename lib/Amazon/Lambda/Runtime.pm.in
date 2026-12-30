@@ -5,7 +5,7 @@ use warnings;
 
 use Amazon::Lambda::Runtime::Context;
 use Amazon::Lambda::Runtime::Event qw(:all);
-use Amazon::Lambda::Runtime::Util qw(exception_message to_utf8);
+use Amazon::Lambda::Runtime::Util qw(exception_message from_utf8 to_utf8);
 use Amazon::Lambda::Runtime::Writer;
 use Data::Dumper;
 use Date::Format;
@@ -153,7 +153,7 @@ sub init_logger {
     { level  => $loglevel,
       layout => '%d %M: %m%n',
       file   => 'stderr',
-
+      utf8   => 1,
     }
   );
 
@@ -287,11 +287,11 @@ sub next_event {
   die 'could not read next event successfully'
     if !$rsp->{success};
 
-  $self->set_event( from_json $rsp->{content} );
+  $self->set_event( decode_json $rsp->{content} );
 
   $self->get_logger->info(
     sub {
-      return Dumper( [ event => JSON->new->pretty->decode( $rsp->{content} ) ] );
+      return Dumper( [ event => $self->get_event ] );
     }
   );
 
@@ -341,7 +341,7 @@ sub send_invocation_response {
   );
 
   if ( $result->{success} ) {
-    $self->get_logger->debug( 'successfully sent response [' . $response . ']' );
+    $self->get_logger->debug( 'successfully sent response [' . from_utf8($response) . ']' );
   }
   else {
     $self->_log_failure( 'send the response', $result );
@@ -395,7 +395,7 @@ sub _post_error {
   );
 
   if ( $result->{success} ) {
-    $self->get_logger->debug( 'successfully sent error [' . $error . ']' );
+    $self->get_logger->debug( 'successfully sent error [' . from_utf8($error) . ']' );
     $self->get_logger->debug( Dumper [$result] );
   }
   else {
@@ -410,8 +410,8 @@ sub _log_failure {
 ########################################################################
   my ( $self, $action, $result ) = @_;
 
-  $self->get_logger->error( sprintf 'could not %s: %s %s %s', $action,
-    map { $_ // q{} } @{$result}{qw(status reason content)} );
+  $self->get_logger->error( sprintf 'could not %s: %s %s %s',
+    $action, map { from_utf8( $_ // q{} ) } @{$result}{qw(status reason content)} );
 
   return;
 }
@@ -578,9 +578,23 @@ Available event source constants (exported via C<:all>):
  $EVENT_SNS         # aws:sns
  $EVENT_S3          # aws:s3
  $EVENT_EVENTBRIDGE # aws:events
+ $EVENT_ALB         # aws:alb
 
 For sample event payloads for all supported event sources see:
 L<https://github.com/tschoffelen/lambda-sample-events>
+
+=head2 Text in Events
+
+All of the strings in an event are Perl characters, not UTF-8 bytes. If a
+string in an event is itself JSON, use C<from_json> to decode it, not
+C<decode_json>, which expects bytes and fails if there are any characters
+that are not ASCII:
+
+ use JSON qw(from_json);
+
+ my $message = from_json( $record->{body} );
+
+The event classes do this for you when they call your method.
 
 =head2 Streaming Responses
 
@@ -767,7 +781,8 @@ chunks via L<Amazon::Lambda::Runtime::Writer>.
 
 =head2 Logging
 
-Output to C<STDERR> is captured in the CloudWatch log stream. Log levels
+Output to C<STDERR> is captured in the CloudWatch log stream. It is encoded
+as UTF-8, so log and print characters, not bytes. Log levels
 from least to most verbose: C<fatal>, C<error>, C<warn>, C<info>,
 C<debug>, C<trace>. Default is C<info>.
 

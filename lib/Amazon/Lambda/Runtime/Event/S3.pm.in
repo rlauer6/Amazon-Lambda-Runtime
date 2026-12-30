@@ -5,7 +5,7 @@ use warnings;
 
 use parent qw(Amazon::Lambda::Runtime::Event::Base);
 
-use JSON qw(decode_json encode_json);
+use JSON qw(encode_json from_json);
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -30,8 +30,8 @@ sub process {
 
     # unwrap SNS envelope if present
     if ( ( $record->{EventSource} // q{} ) eq 'aws:sns' ) {
-      my $inner = eval { decode_json( $record->{Sns}{Message} ) };
-      if ( $inner && $inner->{Records} ) {
+      my $inner = eval { from_json( $record->{Sns}{Message} ) };
+      if ( ref $inner eq 'HASH' && $inner->{Records} ) {
         for my $s3_record ( @{ $inner->{Records} } ) {
           $self->_dispatch($s3_record);
         }
@@ -56,7 +56,7 @@ sub _dispatch {
   my @parts     = split /:/xsm, $event_name;
   my $operation = @parts == 3 ? $parts[1] : $parts[0];
 
-  my $handler = $DISPATCH{$operation} // 'on_s3_event';
+  my $handler = $DISPATCH{ $operation // q{} } // 'on_s3_event';
 
   return $self->$handler($record);
 }

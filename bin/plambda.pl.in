@@ -55,6 +55,9 @@ sub init_error {
 ########################################################################
   my ($err) = @_;
 
+  # the logger may have been created already, and it adds an encoding
+  binmode STDERR;
+
   print {*STDERR} to_utf8( sprintf "ERROR: Could not initialize runtime\n%s\n", exception_message($err) );
 
   # The handler's object may not exist, so use our own. A problem here must

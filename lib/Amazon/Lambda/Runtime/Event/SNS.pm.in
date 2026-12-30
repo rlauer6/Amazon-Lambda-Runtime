@@ -5,7 +5,7 @@ use warnings;
 
 use parent qw(Amazon::Lambda::Runtime::Event::Base);
 
-use JSON qw(decode_json encode_json);
+use JSON qw(encode_json from_json);
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -20,8 +20,8 @@ sub process {
 
   for my $record ( @{$records} ) {
     my $sns     = $record->{Sns};
-    my $topic   = $sns->{TopicArn}                        // q{};
-    my $message = eval { decode_json( $sns->{Message} ) } // $sns->{Message};
+    my $topic   = $sns->{TopicArn}                      // q{};
+    my $message = eval { from_json( $sns->{Message} ) } // $sns->{Message};
 
     $self->on_notification( $message, $sns, $record );
   }

@@ -7,6 +7,7 @@
   * [Error Handling](#error-handling)
   * [Design Philosophy](#design-philosophy)
   * [Event Framework](#event-framework)
+  * [Text in Events](#text-in-events)
   * [Streaming Responses](#streaming-responses)
   * [AWS X-Ray](#aws-x-ray)
   * [Deploying](#deploying)
@@ -148,9 +149,23 @@ Available event source constants (exported via `:all`):
     $EVENT_SNS         # aws:sns
     $EVENT_S3          # aws:s3
     $EVENT_EVENTBRIDGE # aws:events
+    $EVENT_ALB         # aws:alb
 
 For sample event payloads for all supported event sources see:
 [https://github.com/tschoffelen/lambda-sample-events](https://github.com/tschoffelen/lambda-sample-events)
+
+## Text in Events
+
+All of the strings in an event are Perl characters, not UTF-8 bytes. If a
+string in an event is itself JSON, use `from_json` to decode it, not
+`decode_json`, which expects bytes and fails if there are any characters
+that are not ASCII:
+
+    use JSON qw(from_json);
+
+    my $message = from_json( $record->{body} );
+
+The event classes do this for you when they call your method.
 
 ## Streaming Responses
 
@@ -322,7 +337,8 @@ chunks via [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%
 
 ## Logging
 
-Output to `STDERR` is captured in the CloudWatch log stream. Log levels
+Output to `STDERR` is captured in the CloudWatch log stream. It is encoded
+as UTF-8, so log and print characters, not bytes. Log levels
 from least to most verbose: `fatal`, `error`, `warn`, `info`,
 `debug`, `trace`. Default is `info`.
 

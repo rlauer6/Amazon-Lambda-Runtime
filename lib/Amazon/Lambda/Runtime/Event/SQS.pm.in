@@ -5,7 +5,8 @@ use warnings;
 
 use parent qw(Amazon::Lambda::Runtime::Event::Base);
 
-use JSON qw(decode_json encode_json);
+use Data::Dumper;
+use JSON qw(encode_json from_json);
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -36,10 +37,14 @@ sub _unwrap {
   my $body = $record->{body};
 
   # attempt JSON decode
-  my $decoded = eval { decode_json($body) };
+  my $decoded = eval { from_json($body) };
 
+  return $decoded
+    if ref $decoded eq 'ARRAY';
+
+  # not JSON, or a string or a number that decoding might change
   return $body
-    if !$decoded;
+    if ref $decoded ne 'HASH';
 
   # S3 sends this automatically when a bucket notification configuration
   # is saved - it has no Records key and isn't a real object event
@@ -53,7 +58,7 @@ sub _unwrap {
   if ( ( $decoded->{Type} // q{} ) eq 'Notification' ) {
     $self->get_logger->debug('unwrapping SNS envelope');
 
-    my $message = eval { decode_json( $decoded->{Message} ) } // $decoded->{Message};
+    my $message = eval { from_json( $decoded->{Message} ) } // $decoded->{Message};
 
     return $message;
   }
@@ -132,7 +137,8 @@ C<on_message> for each one. Returns C<{"status":"ok"}>.
 Stub method. Subclass C<Amazon::Lambda::Runtime::Event::SQS> and override
 this to implement your message processing logic.
 
-C<$body> is the decoded message payload. If the message arrived
+C<$body> is the decoded message payload if the message is a JSON object or
+array. Any other message is passed to you as it was sent. If the message arrived
 via SNS the envelope is already unwrapped - you receive the inner
 payload directly regardless of how the message was sent.
 

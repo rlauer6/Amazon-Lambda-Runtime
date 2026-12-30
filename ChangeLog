@@ -1,5 +1,35 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.2.4-3]:
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- pod
+	(next_event): decode the event, strings are characters
+	(init_logger): log UTF-8
+	(send_invocation_response, _post_error, _log_failure): log characters
+	* lib/Amazon/Lambda/Runtime/Context.pm.in
+	(new): decode the client context
+	* lib/Amazon/Lambda/Runtime/Event/SQS.pm.in
+	- pod, use Data::Dumper
+	(_unwrap): use from_json, only decode an object or an array
+	* lib/Amazon/Lambda/Runtime/Event/SNS.pm.in
+	(process): use from_json
+	* lib/Amazon/Lambda/Runtime/Event/S3.pm.in
+	(process): use from_json, message may not be an object
+	(_dispatch): event may not have a name
+	* lib/Amazon/Lambda/Runtime/Event/ALB.pm.in
+	- pod
+	(_parse_body): decode parameters, + is a space
+	(_error_body): do not encode the body twice
+	* bin/plambda.pl.in
+	(init_error): reset the encoding of STDERR
+
+	[tests]:
+	* t/events.t: new
+	* t/runtime-api.t: text in an event
+
+
 	[2.2.4-2]:
 
 	[code]:

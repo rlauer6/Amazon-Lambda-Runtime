@@ -70,7 +70,7 @@ sub new {
   my $client_context = $headers->{'lambda-runtime-client-context'};
 
   if ( $client_context && length $client_context ) {
-    $self->set_cc_sn( 'client_context', from_json($client_context) );
+    $self->set_cc_sn( 'client_context', decode_json($client_context) );
   }
 
   $self->set_cc_sn( 'invoked_function_arn', $headers->{'lambda-runtime-invoked-function-arn'} );

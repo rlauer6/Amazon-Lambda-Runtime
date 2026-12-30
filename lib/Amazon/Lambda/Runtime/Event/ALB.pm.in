@@ -5,7 +5,7 @@ use warnings;
 
 use parent qw(Amazon::Lambda::Runtime::Event::Base);
 
-use Amazon::Lambda::Runtime::Util qw(exception_message);
+use Amazon::Lambda::Runtime::Util qw(exception_message from_utf8 to_utf8);
 use Data::Dumper;
 use English qw(-no_match_vars);
 use JSON::PP;
@@ -33,9 +33,9 @@ sub _parse_body {
 
   my $body = $event->{body} // $EMPTY;
 
-  if ( $event->{isBase64Encoded} ) {
-    $body = decode_base64($body);
-  }
+  # escapes are bytes, so decode the text after they are replaced
+  $body = $event->{isBase64Encoded} ? decode_base64($body) : to_utf8($body);
+  $body =~ tr/+/ /;
 
   my %params;
 
@@ -43,7 +43,7 @@ sub _parse_body {
     my ( $k, $v ) = split /=/xsm, $pair, 2;
     next if !defined $k;
 
-    $params{ uri_unescape($k) } = uri_unescape( $v // $EMPTY );
+    $params{ from_utf8( uri_unescape($k) ) } = from_utf8( uri_unescape( $v // $EMPTY ) );
   }
 
   return \%params;
@@ -138,15 +138,16 @@ sub _status_description {
 
 # one configured encoder: convert_blessed honors a TO_JSON hook if the
 # class has one; allow_blessed stops a stray nested object from throwing;
-# canonical gives a stable, byte-for-byte error body
-my $JSON = JSON::PP->new->utf8->canonical->allow_blessed->convert_blessed;
+# canonical gives a stable, byte-for-byte error body. The body is a string
+# in the response, so it is encoded as UTF-8 when the response is, not here.
+my $JSON = JSON::PP->new->canonical->allow_blessed->convert_blessed;
 
 ########################################################################
 sub _error_body {
 ########################################################################
   my ($body) = @_;
 
-  return $body
+  return from_utf8($body)
     if !ref $body;
 
   # a bare blessed exception would encode to null under allow_blessed -
@@ -244,7 +245,8 @@ C<$event> is the raw ALB event hashref.
  $self->_alb_response($status_code, $body)
 
 Helper that builds a valid ALB Lambda response hashref. C<$body> may
-be a hashref (JSON-encoded automatically) or a plain string.
+be a hashref (JSON-encoded automatically) or a plain string. Use
+C<encode_json> to encode the response.
 
 =head1 ALB EXAMPLE EVENT STRUCTURE
 

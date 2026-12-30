@@ -251,6 +251,11 @@ my %RESULT = (
   bytes      => sub { return encode_json( { name => 'é ☺' } ); },
   latin1     => sub { return to_json( { name => 'é' } ); },
   characters => sub { return to_json( { name => 'é ☺' } ); },
+  echo       => sub {
+    my ( \$self, \$event ) = \@_;
+    \$self->get_logger->info("name is \$event->{name}");
+    return JSON->new->utf8->canonical->encode( { name => \$event->{name}, length => length \$event->{name} } );
+  },
   zero       => sub { return 0; },
   empty      => sub { return q{}; },
   nothing    => sub { return; },
@@ -261,7 +266,7 @@ my %RESULT = (
   die_opaque => sub { die bless {}, 'My::Opaque'; },
 );
 
-sub handler { my ( \$self, \$event ) = \@_; return \$RESULT{ \$event->{test} }->(); }
+sub handler { my ( \$self, \$event ) = \@_; return \$RESULT{ \$event->{test} }->( \$self, \$event ); }
 
 sub My::Exception::message { return \$_[0]->{text}; }
 END_OF_CODE
@@ -330,6 +335,18 @@ subtest 'errors' => sub {
 };
 
 ########################################################################
+subtest 'text in an event' => sub {
+########################################################################
+  my $json = qq({"test":"echo","name":"\xc3\xa9 \xe2\x98\xba"});
+
+  my ( $stderr, @sent ) = invoke( 'echo', event => $json );
+
+  is( $sent[0]->{body}, qq({"length":3,"name":"\xc3\xa9 \xe2\x98\xba"}), 'is characters, and makes a round trip' );
+  like( $stderr, qr/name\sis\s\xc3\xa9\s\xe2\x98\xba$/xsm, 'is logged as UTF-8' );
+  unlike( $stderr, qr/Wide\scharacter/xsm, 'without a warning' );
+};
+
+########################################################################
 subtest 'response is not accepted' => sub {
 ########################################################################
   my ( $stderr, @sent ) = invoke( 'bytes', response_status => '413 Too Large' );
@@ -342,7 +359,8 @@ subtest 'response is not accepted' => sub {
 ########################################################################
 subtest 'init errors can be objects and have any character' => sub {
 ########################################################################
-  write_module( DieMessage => qq{$parent\nuse utf8;\nsub new { die bless {}, 'My::E'; }\nsub My::E::message { return '☺'; }} );
+  write_module( DieMessage =>
+      qq{$parent\nuse utf8;\nsub new { shift->SUPER::new; die bless {}, 'My::E'; }\nsub My::E::message { return '☺'; }} );
 
   my ( $status, $stderr, @requests ) = run_plambda('DieMessage');
 
