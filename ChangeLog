@@ -1,5 +1,16 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.2.4-6]:
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime/Context.pm.in
+	- pod
+	(getRemainingTimeInMillis): subtract the current time, not less than 0
+	(set_cc_sn): set memoryLimitInMB, deadlineMS
+
+	[tests]:
+	* t/context.t: new
+
 	[2.2.4-5]:
 
 	[code]:
@@ -9,7 +20,6 @@ Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[tests]:
 	* t/runtime-api.t: timeouts
-
 
 	[2.2.4-4]:
 

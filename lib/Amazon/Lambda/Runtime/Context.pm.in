@@ -5,7 +5,8 @@ use warnings;
 
 use JSON;
 
-use Time::HiRes qw[gettimeofday tv_interval];
+use List::Util qw(max);
+use Time::HiRes ();
 
 __PACKAGE__->follow_best_practice;
 __PACKAGE__->mk_accessors(
@@ -44,6 +45,7 @@ sub set_cc_sn {
   my ( $self, $key, $val ) = @_;
 
   my $cc_key = lcfirst join q{}, map { ucfirst $_ } split /_/xsm, $key;
+  $cc_key =~ s/(Mb|Ms)\z/uc $1/xsme;  # memoryLimitInMB, deadlineMS
 
   $self->set( $key, $val );
 
@@ -85,9 +87,10 @@ sub getRemainingTimeInMillis {
 ########################################################################
   my ($self) = @_;
 
-  my ( $s, $m ) = gettimeofday;
+  # both are milliseconds since the epoch
+  my $remaining = ( $self->get_deadline_ms // 0 ) - int( Time::HiRes::time() * 1000 );
 
-  return $self->get_deadline_ms - ( $m * 1000 );
+  return max( 0, $remaining );
 }
 
 ########################################################################
@@ -148,7 +151,16 @@ Both AWS-style and snake-case getter methods are provided.
 =head2 getRemainingTimeInMillis
 
 Returns the number of milliseconds remaining for your Lambda
-execution based on the C<deadline_ms> value in the context object.
+execution based on the C<deadline_ms> value in the context object. Returns
+0 if there is no time left.
+
+Use this to stop, and save your place, before Lambda stops you:
+
+ foreach my $item (@items) {
+   last if $context->get_remaining_time_in_millis < 5_000;
+
+   process($item);
+ }
 
 =head2 get_remaining_time_in_millis
 
