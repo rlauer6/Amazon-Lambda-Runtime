@@ -139,7 +139,11 @@ sub new {
   # reset context object
   $self->set_context( {} );
 
-  $self->set_ua( HTTP::Tiny->new( timeout => $self->get_timeout ) );
+  # The Runtime API is local. If there is a proxy in the environment, it is
+  # for the handler's requests.
+  my %no_proxy = map { $_ => undef } qw(proxy http_proxy https_proxy);
+
+  $self->set_ua( HTTP::Tiny->new( timeout => $self->get_timeout, %no_proxy ) );
 
   return $self;
 }

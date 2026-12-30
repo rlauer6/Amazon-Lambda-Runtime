@@ -173,9 +173,9 @@ sub run_plambda {
   my $pid = fork // die "fork failed: $OS_ERROR\n";
 
   if ( !$pid ) {
-    delete @ENV{qw(LAMBDA_MODULE _HANDLER LOG_LEVEL http_proxy HTTP_PROXY all_proxy ALL_PROXY)};
+    delete @ENV{qw(LAMBDA_MODULE _HANDLER LOG_LEVEL http_proxy HTTP_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY)};
 
-    %ENV = ( %ENV, %SECRETS );
+    %ENV = ( %ENV, %SECRETS, %{ $args{env} // {} } );
 
     $ENV{AWS_LAMBDA_RUNTIME_API} = sprintf '127.0.0.1:%s', $server->sockport;
 
@@ -532,6 +532,18 @@ subtest 'init errors can be objects and have any character' => sub {
   is( decode_json( $requests[0]->{body} )->{errorMessage}, "\x{263a}", 'reported to Lambda' );
   like( $stderr, qr/\xe2\x98\xba/xsm, 'logged' );
   unlike( $stderr, qr/Wide\scharacter/xsm, 'without a warning' );
+};
+
+########################################################################
+subtest 'proxies are not used' => sub {
+########################################################################
+  foreach my $var (qw(http_proxy HTTP_PROXY all_proxy)) {
+
+    # nothing is listening there
+    my ( undef, @sent ) = invoke( 'zero', env => { $var => 'http://127.0.0.1:1' } );
+
+    is_deeply( [ map { $_->{path} } @sent ], ['response'], $var );
+  }
 };
 
 ########################################################################

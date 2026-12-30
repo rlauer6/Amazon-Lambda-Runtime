@@ -1,5 +1,14 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.2.4-7]:
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime.pm.in
+	(new): ignore proxies in the environment
+
+	[tests]:
+	* t/runtime-api.t: proxies
+
 	[2.2.4-6]:
 
 	[code]:
