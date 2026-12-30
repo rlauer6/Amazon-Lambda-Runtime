@@ -189,6 +189,11 @@ Streaming requires a Lambda Function URL configured with
 enabled. Direct CLI invocations, SQS, SNS, S3, and EventBridge triggers
 do not support streaming.
 
+To set the HTTP status, the content type or other headers, call
+`http_response` before you write:
+
+    $writer->http_response( headers => { 'Content-Type' => 'text/html' } );
+
 Write bytes, such as the output of `encode_json`, not characters. If the
 coderef dies after it has started to write, the caller gets the part that was
 sent and the error in trailers.

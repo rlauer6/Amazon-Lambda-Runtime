@@ -5,13 +5,63 @@ use warnings;
 
 use Carp;
 use English qw(-no_match_vars);
+use JSON;
+use Readonly;
 
 use parent qw(Class::Accessor::Fast);
 
 __PACKAGE__->follow_best_practice;
-__PACKAGE__->mk_accessors(qw( connect sock closed failure ));
+__PACKAGE__->mk_accessors(qw( connect sock closed failure prelude ));
+
+Readonly::Scalar our $CONTENT_TYPE      => 'application/octet-stream';
+Readonly::Scalar our $HTTP_CONTENT_TYPE => 'application/vnd.awslambda.http-integration-response';
+Readonly::Scalar our $HTTP_DELIMITER    => "\0" x 8;
+Readonly::Scalar our $MAX_PRELUDE       => 16 * 1024;
 
 our $VERSION = '@PACKAGE_VERSION@';
+
+########################################################################
+# The status and headers are JSON at the start of the stream. A special
+# content type tells Lambda to expect it.
+########################################################################
+sub http_response {
+########################################################################
+  my ( $self, %args ) = @_;
+
+  croak 'http_response() must be called before write() or close()'
+    if $self->get_sock || $self->get_closed;
+
+  my $status  = delete $args{status}  // 200;
+  my $headers = delete $args{headers} // {};
+  my $cookies = delete $args{cookies} // [];
+
+  croak sprintf 'http_response(): unknown option: %s', join q{, }, sort keys %args
+    if %args;
+
+  croak 'http_response(): status must be a number from 200 to 599'
+    if $status !~ /\A[2-5]\d{2}\z/xsm;
+
+  croak 'http_response(): headers must be a hash of strings'
+    if ref $headers ne 'HASH' || grep { !defined || ref } values %{$headers};
+
+  croak 'http_response(): cookies must be an array of strings'
+    if ref $cookies ne 'ARRAY' || grep { !defined || ref } @{$cookies};
+
+  my %response = (
+    statusCode => 0 + $status,
+    headers    => { map { $_ => "$headers->{$_}" } keys %{$headers} },
+    cookies    => [ map {"$_"} @{$cookies} ],
+  );
+
+  my $prelude = JSON->new->utf8->canonical->encode( \%response ) . $HTTP_DELIMITER;
+
+  croak "http_response(): headers and cookies are too large, the limit is $MAX_PRELUDE bytes"
+    if length $prelude > $MAX_PRELUDE;
+
+  $self->set_prelude($prelude);
+
+  return;
+}
 
 ########################################################################
 sub write {
@@ -28,7 +78,15 @@ sub write {
   croak 'write() needs bytes, not characters - use encode_json or Encode::encode'
     if !utf8::downgrade( $data, 1 );
 
-  return $self->_send( sprintf "%x\r\n%s\r\n", length $data, $data );
+  return $self->_send( _chunk($data) );
+}
+
+########################################################################
+sub _chunk {
+########################################################################
+  my ($data) = @_;
+
+  return sprintf "%x\r\n%s\r\n", length $data, $data;
 }
 
 ########################################################################
@@ -62,8 +120,14 @@ sub _send {
   my $sock = $self->get_sock;
 
   if ( !$sock ) {
-    $sock = $self->get_connect->();
+    my $prelude = $self->get_prelude;
+
+    $sock = $self->get_connect->( $prelude ? $HTTP_CONTENT_TYPE : $CONTENT_TYPE );
     $self->set_sock($sock);
+
+    if ($prelude) {
+      $data = _chunk($prelude) . $data;
+    }
   }
 
   return
@@ -111,6 +175,49 @@ enabled. Direct CLI invocations and SQS/SNS/S3/EventBridge triggers
 do not support streaming.
 
 =head1 METHODS
+
+=head2 http_response( %options )
+
+Sets the HTTP status, headers and cookies of the response. This is
+optional. If you don't use it the status is 200 and the content type is
+C<application/octet-stream>, which a browser will download.
+
+ $writer->http_response(
+   status  => 200,
+   headers => { 'Content-Type' => 'text/html; charset=utf-8' },
+   cookies => ['theme=dark; Path=/'],
+ );
+
+ $writer->write($html);
+
+=over 4
+
+=item status
+
+A number from 200 to 599. Default: 200.
+
+=item headers
+
+A hash of header names and values. A header can only have one value. You
+should set the C<Content-Type>.
+
+=item cookies
+
+An array of cookies, each with the value of a C<Set-Cookie> header.
+
+=back
+
+Call it before the first write. Nothing is sent until then, so you can call
+it again to replace what you set, and an error is still an invocation error.
+Together the options can't be more than 16 KB.
+
+A response doesn't need a body:
+
+ $writer->http_response( status => 302, headers => { Location => $url } );
+
+Only use this for HTTP requests: a Function URL or API Gateway. Anything
+else that invokes the function gets the status and headers, as JSON, at the
+start of the response.
 
 =head2 write( $data )
 

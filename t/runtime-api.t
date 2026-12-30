@@ -60,6 +60,7 @@ sub answer_request {
   my $length  = 0;
   my $chunked = 0;
   my $trailer;
+  my $content_type;
 
   while ( my $header = <$client> ) {
     chomp $header;
@@ -73,6 +74,9 @@ sub answer_request {
     }
     elsif ( $header =~ /\Atrailer:\s*(.*)/ixsm ) {
       $trailer = $1;
+    }
+    elsif ( $header =~ /\Acontent-type:\s*(.*)/ixsm ) {
+      $content_type = $1;
     }
   }
 
@@ -92,7 +96,8 @@ sub answer_request {
     }
 
     ( $body, $received{trailers} ) = read_chunks($client);
-    $received{trailer} = $trailer;
+    $received{trailer}      = $trailer;
+    $received{content_type} = $content_type;
   }
 
   $received{body} = $body;
@@ -343,6 +348,24 @@ my %STREAM = (
   stream_ignore      => sub { for ( 1 .. 200 ) { eval { \$_[0]->write( 'x' x 100_000 ); }; } },
 );
 
+my %HTML = ( headers => { 'Content-Type' => 'text/html', 'X-Number' => 1 } );
+
+%STREAM = (
+  %STREAM,
+  http          => sub { \$_[0]->http_response( status => 201, %HTML, cookies => [ 'a=1', 'b=2' ] ); \$_[0]->write('<p>'); \$_[0]->write('hi'); },
+  http_defaults => sub { \$_[0]->http_response; \$_[0]->write('x'); },
+  http_no_body  => sub { \$_[0]->http_response( status => 302, headers => { Location => '/' } ); },
+  http_twice    => sub { \$_[0]->http_response(%HTML); \$_[0]->http_response( status => 404 ); \$_[0]->write('x'); },
+  http_die      => sub { \$_[0]->http_response(%HTML); die "oops\\n"; },
+  http_die_late => sub { \$_[0]->http_response(%HTML); \$_[0]->write('x'); die "oops\\n"; },
+  http_late     => sub { \$_[0]->write('x'); \$_[0]->http_response(%HTML); },
+  http_unknown  => sub { \$_[0]->http_response( header => {} ); },
+  http_status   => sub { \$_[0]->http_response( status => '200 OK' ); },
+  http_headers  => sub { \$_[0]->http_response( headers => { a => [1] } ); },
+  http_cookies  => sub { \$_[0]->http_response( cookies => 'a=1' ); },
+  http_large    => sub { \$_[0]->http_response( headers => { a => 'x' x 16_384 } ); },
+);
+
 foreach my \$name ( keys %STREAM ) {
   \$RESULT{\$name} = sub { return \$STREAM{\$name}; };
 }
@@ -496,6 +519,58 @@ subtest 'streaming error after something is sent' => sub {
   is_deeply( [ @{ $sent[0] }{qw(body trailers)} ], [ 'all', {} ], 'after close: the response was complete' );
   is( scalar @sent, 1, 'after close: nothing else is sent' );
   like( $stderr, qr/streaming\serror:\stoo\slate/xsm, 'after close: is logged' );
+};
+
+########################################################################
+subtest 'HTTP status and headers of a stream' => sub {
+########################################################################
+  my $html = { 'Content-Type' => 'text/html', 'X-Number' => '1' };
+
+  my %expected = (
+    http          => [ { statusCode => 201, headers => $html,               cookies => [ 'a=1', 'b=2' ] }, '<p>hi' ],
+    http_defaults => [ { statusCode => 200, headers => {},                  cookies => [] },               'x' ],
+    http_no_body  => [ { statusCode => 302, headers => { Location => '/' }, cookies => [] },               q{} ],
+    http_twice    => [ { statusCode => 404, headers => {},                  cookies => [] },               'x' ],
+    http_die_late => [ { statusCode => 200, headers => $html,               cookies => [] },               'x' ],
+  );
+
+  foreach my $test ( sort keys %expected ) {
+    my ( undef, @sent ) = invoke($test);
+
+    is_deeply( [ map { $_->{path} } @sent ], ['response'], "$test: one response" )
+      or next;
+
+    my ( $json, $body ) = split /\0{8}/xsm, $sent[0]->{body}, 2;
+
+    is( $sent[0]->{content_type}, 'application/vnd.awslambda.http-integration-response', "$test: content type" );
+    is_deeply( [ decode_json($json), $body ], $expected{$test}, "$test: response" );
+    is( scalar keys %{ $sent[0]->{trailers} }, $test eq 'http_die_late' ? 2 : 0, "$test: trailers" );
+  }
+
+  my ( undef, @sent ) = invoke('stream');
+  is( $sent[0]->{content_type}, 'application/octet-stream', 'content type if it is not used' );
+
+  my %errors = (
+    http_die     => qr/\Aoops$/xsm,
+    http_unknown => qr/unknown\soption:\sheader\s/xsm,
+    http_status  => qr/status\smust\sbe/xsm,
+    http_headers => qr/headers\smust\sbe/xsm,
+    http_cookies => qr/cookies\smust\sbe/xsm,
+    http_large   => qr/too\slarge/xsm,
+  );
+
+  foreach my $test ( sort keys %errors ) {
+    ( undef, @sent ) = invoke($test);
+
+    is_deeply( [ map { $_->{path} } @sent ], ['error'], "$test: is an invocation error" )
+      or next;
+
+    like( decode_json( $sent[0]->{body} )->{errorMessage}, $errors{$test}, "$test: message" );
+  }
+
+  my ( $stderr, $late ) = invoke('http_late');
+  is( $late->{body}, 'x', 'after a write: nothing is added to the body' );
+  like( $stderr, qr/must\sbe\scalled\sbefore\swrite/xsm, 'after a write: is an error' );
 };
 
 ########################################################################
