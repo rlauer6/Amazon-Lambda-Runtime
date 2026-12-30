@@ -14,6 +14,7 @@ use HTTP::Tiny;
 use Log::Log4perl;
 use Log::Log4perl::Level;
 use JSON;
+use MIME::Base64 qw(encode_base64);
 use Scalar::Util qw(reftype);
 
 use parent qw(Class::Accessor::Fast Exporter);
@@ -60,6 +61,8 @@ Readonly::Scalar our $INITIALIZATION_ERROR => 'http://%s/%s/runtime/init/error';
 Readonly::Scalar our $INVOCATION_ERROR     => 'http://%s/%s/runtime/invocation/%s/error';
 Readonly::Scalar our $INVOCATION_NEXT      => 'http://%s/%s/runtime/invocation/next';
 Readonly::Scalar our $INVOCATION_RESPONSE  => 'http://%s/%s/runtime/invocation/%s/response';
+Readonly::Scalar our $ERROR_TYPE_TRAILER   => 'Lambda-Runtime-Function-Error-Type';
+Readonly::Scalar our $ERROR_BODY_TRAILER   => 'Lambda-Runtime-Function-Error-Body';
 Readonly::Scalar our $TIMEOUT              => 10;
 
 our $VERSION = '@PACKAGE_VERSION@';
@@ -222,6 +225,54 @@ sub send_streaming_response {
 ########################################################################
   my ( $self, $coderef ) = @_;
 
+  my $writer = Amazon::Lambda::Runtime::Writer->new( { connect => sub { return $self->_start_stream; } } );
+
+  my $ok = eval {
+    $coderef->($writer);
+    $writer->close;
+
+    return 1;
+  };
+
+  # the coderef may have ignored an error from the writer
+  my $err = $ok ? $writer->get_failure : $EVAL_ERROR;
+
+  if ( !$ok || $err ) {
+    $self->get_logger->error( sprintf 'streaming error: %s', exception_message($err) );
+  }
+
+  my $sock = $writer->get_sock;
+
+  # nothing was sent, so this is like an error in any other handler
+  if ( !$sock ) {
+    $self->send_invocation_error( $err, 'Exception' );
+    return;
+  }
+
+  # Too late for that. Tell the caller that the response is not complete.
+  if ( !$writer->get_closed ) {
+    my %trailers = (
+      $ERROR_TYPE_TRAILER => 'Exception',
+      $ERROR_BODY_TRAILER => encode_base64( _error_content( $err, 'Exception' ), q{} ),
+    );
+
+    if ( !eval { $writer->close(%trailers); return 1; } ) {
+      $self->get_logger->error($EVAL_ERROR);
+    }
+  }
+
+  my $accepted = !$writer->get_failure && $self->_check_stream_reply($sock);
+
+  $sock->close;
+
+  return $ok && $accepted;
+}
+
+########################################################################
+sub _start_stream {
+########################################################################
+  my ($self) = @_;
+
   require IO::Socket::INET;
 
   my $host = $ENV{AWS_LAMBDA_RUNTIME_API};
@@ -230,31 +281,43 @@ sub send_streaming_response {
   my $sock = IO::Socket::INET->new(
     PeerAddr => $host,
     Proto    => 'tcp',
-  ) or die "could not connect to runtime API: $!";
+  ) or die "could not connect to runtime API: $OS_ERROR\n";
 
-  print {$sock} "POST $path HTTP/1.1\r\n";
-  print {$sock} "Host: $host\r\n";
-  print {$sock} "Transfer-Encoding: chunked\r\n";
-  print {$sock} "Lambda-Runtime-Function-Response-Mode: streaming\r\n";
-  print {$sock} "Content-Type: application/octet-stream\r\n";
-  print {$sock} "\r\n";
+  my @headers = (
+    "POST $path HTTP/1.1",
+    "Host: $host",
+    'Transfer-Encoding: chunked',
+    'Lambda-Runtime-Function-Response-Mode: streaming',
+    'Content-Type: application/octet-stream',
+    "Trailer: $ERROR_TYPE_TRAILER, $ERROR_BODY_TRAILER",
+  );
 
-  my $writer = Amazon::Lambda::Runtime::Writer->new( { sock => $sock } );
+  print {$sock} join( "\r\n", @headers ), "\r\n\r\n";
 
-  eval { $coderef->($writer) };
+  return $sock;
+}
 
-  my $err = $EVAL_ERROR;
+########################################################################
+sub _check_stream_reply {
+########################################################################
+  my ( $self, $sock ) = @_;
 
-  $writer->close unless $writer->get_closed;
+  require IO::Select;
 
-  $sock->close;
+  my $reply = q{};
 
-  if ($err) {
-    $self->get_logger->error("streaming error: $err");
-    die $err;
+  if ( IO::Select->new($sock)->can_read( $self->get_timeout ) ) {
+    sysread $sock, $reply, 4096;
   }
 
-  return;
+  my ($status) = ( $reply // q{} ) =~ /\AHTTP\/\S+\s+(\d+[^\r\n]*)/xsm;
+
+  return 1
+    if $status && $status =~ /\A2/xsm;
+
+  $self->get_logger->error( sprintf 'the stream was not accepted: %s', $status // 'no reply' );
+
+  return 0;
 }
 
 ########################################################################
@@ -385,7 +448,7 @@ sub _post_error {
 
   my ( $url, $error_message, $error_type ) = @args{qw(url message type)};
 
-  my $error = encode_json( { errorMessage => exception_message($error_message), errorType => $error_type } );
+  my $error = _error_content( $error_message, $error_type );
 
   my $result = $self->get_ua->post(
     $url,
@@ -403,6 +466,14 @@ sub _post_error {
   }
 
   return $result->{success};
+}
+
+########################################################################
+sub _error_content {
+########################################################################
+  my ( $err, $type ) = @_;
+
+  return encode_json( { errorMessage => exception_message($err), errorType => $type } );
 }
 
 ########################################################################
@@ -618,7 +689,12 @@ C<InvokeMode=RESPONSE_STREAM> or API Gateway HTTP API with streaming
 enabled. Direct CLI invocations, SQS, SNS, S3, and EventBridge triggers
 do not support streaming.
 
-See L<Amazon::Lambda::Runtime::Writer> for the full writer API.
+Write bytes, such as the output of C<encode_json>, not characters. If the
+coderef dies after it has started to write, the caller gets the part that was
+sent and the error in trailers.
+
+See L<Amazon::Lambda::Runtime::Writer> for the full writer API, and what
+happens when there is an error.
 
 =head2 AWS X-Ray
 
@@ -775,7 +851,8 @@ logs the reason, if Lambda does not accept it.
  send_streaming_response($coderef)
 
 Internal. Called automatically when C<handler> returns a coderef. Streams
-chunks via L<Amazon::Lambda::Runtime::Writer>.
+chunks via L<Amazon::Lambda::Runtime::Writer>. Returns false if there was an
+error. It has already been logged, and reported if that was possible.
 
 =head1 NOTES
 

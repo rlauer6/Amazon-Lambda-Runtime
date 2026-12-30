@@ -3,10 +3,13 @@ package Amazon::Lambda::Runtime::Writer;
 use strict;
 use warnings;
 
+use Carp;
+use English qw(-no_match_vars);
+
 use parent qw(Class::Accessor::Fast);
 
 __PACKAGE__->follow_best_practice;
-__PACKAGE__->mk_accessors(qw( sock closed ));
+__PACKAGE__->mk_accessors(qw( connect sock closed failure ));
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -15,30 +18,63 @@ sub write {
 ########################################################################
   my ( $self, $data ) = @_;
 
-  return if $self->get_closed;
+  return
+    if $self->get_closed;
 
-  my $sock = $self->get_sock;
-  my $len  = length $data;
+  # an empty chunk is the end of the stream
+  return
+    if !defined $data || !length $data;
 
-  printf {$sock} "%x\r\n", $len;
-  print  {$sock} $data;
-  print  {$sock} "\r\n";
+  croak 'write() needs bytes, not characters - use encode_json or Encode::encode'
+    if !utf8::downgrade( $data, 1 );
 
-  return;
+  return $self->_send( sprintf "%x\r\n%s\r\n", length $data, $data );
 }
 
 ########################################################################
 sub close {
 ########################################################################
-  my ($self) = @_;
+  my ( $self, %trailers ) = @_;
 
-  return if $self->get_closed;
+  return
+    if $self->get_closed;
 
-  print { $self->get_sock } "0\r\n\r\n";
+  my $trailers = join q{}, map {"$_: $trailers{$_}\r\n"} sort keys %trailers;
+
+  $self->_send("0\r\n$trailers\r\n");
 
   $self->set_closed(1);
 
   return;
+}
+
+########################################################################
+# Nothing is sent, and there is no connection, until the first write. An
+# error before that can still be reported as an invocation error.
+########################################################################
+sub _send {
+########################################################################
+  my ( $self, $data ) = @_;
+
+  # we want an error, not a signal, if the connection is gone
+  local $SIG{PIPE} = 'IGNORE';
+
+  my $sock = $self->get_sock;
+
+  if ( !$sock ) {
+    $sock = $self->get_connect->();
+    $self->set_sock($sock);
+  }
+
+  return
+    if print {$sock} $data;
+
+  my $failure = "could not write to the stream: $OS_ERROR";
+
+  $self->set_failure($failure);
+  $self->set_closed(1);
+
+  die "$failure\n";
 }
 
 1;
@@ -79,13 +115,30 @@ do not support streaming.
 =head2 write( $data )
 
 Writes a chunk of data to the streaming response using HTTP chunked
-transfer encoding.
+transfer encoding. The response starts with the first write.
+
+C<$data> must be bytes. It can be binary. Use C<encode_json>, or C<encode>
+from L<Encode>, for text. Dies if there are any wide characters, or if the
+connection is lost. Does nothing if C<$data> is empty.
 
 =head2 close
 
 Sends the terminal chunk and marks the writer as closed. Called
 automatically by the runtime if your coderef returns without
 closing explicitly.
+
+=head1 ERRORS
+
+If your coderef dies before it writes anything, the error is reported to
+Lambda in the same way as an error in a handler.
+
+After that it is too late to change the response, and Lambda considers the
+invocation a success. The error is logged, and sent at the end of the
+response in the C<Lambda-Runtime-Function-Error-Type> and
+C<Lambda-Runtime-Function-Error-Body> trailers. The body is Base64 encoded
+JSON with an C<errorType> and an C<errorMessage>.
+
+If your coderef dies after it calls C<close>, the error is only logged.
 
 =head1 AUTHOR
 

@@ -1,4 +1,23 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
+	[2.2.4-4]:
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- pod
+	(send_streaming_response)
+	- report errors, do not die
+	- moved the connection to _start_stream
+	(_start_stream): new - declare the error trailers
+	(_check_stream_reply): new
+	(_error_content): new, moved from _post_error
+	* lib/Amazon/Lambda/Runtime/Writer.pm.in
+	- pod, connect and failure accessors
+	(write): must be bytes, ignore an empty string
+	(close): optional trailers
+	(_send): new - connect if necessary, die if the write fails
+
+	[tests]:
+	* t/runtime-api.t: streaming
 
 	[2.2.4-3]:
 

@@ -189,7 +189,12 @@ Streaming requires a Lambda Function URL configured with
 enabled. Direct CLI invocations, SQS, SNS, S3, and EventBridge triggers
 do not support streaming.
 
-See [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AWriter) for the full writer API.
+Write bytes, such as the output of `encode_json`, not characters. If the
+coderef dies after it has started to write, the caller gets the part that was
+sent and the error in trailers.
+
+See [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AWriter) for the full writer API, and what
+happens when there is an error.
 
 ## AWS X-Ray
 
@@ -331,7 +336,8 @@ logs the reason, if Lambda does not accept it.
     send_streaming_response($coderef)
 
 Internal. Called automatically when `handler` returns a coderef. Streams
-chunks via [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AWriter).
+chunks via [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AWriter). Returns false if there was an
+error. It has already been logged, and reported if that was possible.
 
 # NOTES
 

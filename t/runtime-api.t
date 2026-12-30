@@ -11,8 +11,10 @@ use File::Basename qw(dirname);
 use File::Temp qw(tempdir);
 use IO::Select;
 use IO::Socket::INET;
+use MIME::Base64 qw(decode_base64);
 use JSON::PP qw(decode_json);
 use POSIX qw(WNOHANG);
+use Socket qw(SOL_SOCKET SO_LINGER);
 use Test::More;
 
 my $plambda = abs_path( dirname(__FILE__) . '/../bin/plambda.pl' );
@@ -55,7 +57,9 @@ sub answer_request {
   my $request = <$client> // q{};
   my ( $method, $path ) = split /\s/xsm, $request;
 
-  my $length = 0;
+  my $length  = 0;
+  my $chunked = 0;
+  my $trailer;
 
   while ( my $header = <$client> ) {
     chomp $header;
@@ -64,6 +68,12 @@ sub answer_request {
     if ( $header =~ /\Acontent-length:\s*(\d+)/ixsm ) {
       $length = $1;
     }
+    elsif ( $header =~ /\Atransfer-encoding:\s*chunked/ixsm ) {
+      $chunked = 1;
+    }
+    elsif ( $header =~ /\Atrailer:\s*(.*)/ixsm ) {
+      $trailer = $1;
+    }
   }
 
   my $body = q{};
@@ -71,6 +81,21 @@ sub answer_request {
   if ($length) {
     read $client, $body, $length;
   }
+
+  my %received = ( method => $method, path => $path );
+
+  if ($chunked) {
+    if ( $args{drop} ) {
+      setsockopt $client, SOL_SOCKET, SO_LINGER, pack 'ii', 1, 0;  # like a crash
+      close $client;
+      return \%received;
+    }
+
+    ( $body, $received{trailers} ) = read_chunks($client);
+    $received{trailer} = $trailer;
+  }
+
+  $received{body} = $body;
 
   my $status  = $args{status} // '202 Accepted';
   my $headers = q{};
@@ -92,7 +117,41 @@ sub answer_request {
     $content;
   close $client;
 
-  return { method => $method, path => $path, body => $body };
+  return \%received;
+}
+
+########################################################################
+# Returns the body and the trailers
+########################################################################
+sub read_chunks {
+########################################################################
+  my ($client) = @_;
+
+  my $body = q{};
+
+  while ( my $size = <$client> ) {
+    chomp $size;
+    last if !hex $size;
+
+    read $client, my $chunk, hex $size;
+    $body .= $chunk;
+
+    my $end = <$client>;
+    die "invalid chunk\n"
+      if $end ne "\r\n";
+  }
+
+  my %trailers;
+
+  while ( my $line = <$client> ) {
+    chomp $line;
+    last if !length $line;
+
+    my ( $name, $value ) = split /:\s*/xsm, $line, 2;
+    $trailers{$name} = $value;
+  }
+
+  return ( $body, \%trailers );
 }
 
 ########################################################################
@@ -266,6 +325,24 @@ my %RESULT = (
   die_opaque => sub { die bless {}, 'My::Opaque'; },
 );
 
+my %STREAM = (
+  stream             => sub { \$_[0]->write('one,'); \$_[0]->write( encode_json( ['☺'] ) ); },
+  stream_binary      => sub { \$_[0]->write("\\x{ff}\\x{00}\\r\\n\\x{e9}"); },
+  stream_empty       => sub { \$_[0]->write(\$_) for 'a', q{}, undef, 'b'; },
+  stream_nothing     => sub { return; },
+  stream_die_first   => sub { die "early ☺\\n"; },
+  stream_die         => sub { \$_[0]->write('partial'); die "late ☺\\n"; },
+  stream_die_closed  => sub { \$_[0]->write('all'); \$_[0]->close; die "too late\\n"; },
+  stream_wide        => sub { \$_[0]->write('☺'); },
+  stream_wide_second => sub { \$_[0]->write('partial'); \$_[0]->write('☺'); },
+  stream_large       => sub { for ( 1 .. 200 ) { \$_[0]->write( 'x' x 100_000 ); } },
+  stream_ignore      => sub { for ( 1 .. 200 ) { eval { \$_[0]->write( 'x' x 100_000 ); }; } },
+);
+
+foreach my \$name ( keys %STREAM ) {
+  \$RESULT{\$name} = sub { return \$STREAM{\$name}; };
+}
+
 sub handler { my ( \$self, \$event ) = \@_; return \$RESULT{ \$event->{test} }->( \$self, \$event ); }
 
 sub My::Exception::message { return \$_[0]->{text}; }
@@ -344,6 +421,89 @@ subtest 'text in an event' => sub {
   is( $sent[0]->{body}, qq({"length":3,"name":"\xc3\xa9 \xe2\x98\xba"}), 'is characters, and makes a round trip' );
   like( $stderr, qr/name\sis\s\xc3\xa9\s\xe2\x98\xba$/xsm, 'is logged as UTF-8' );
   unlike( $stderr, qr/Wide\scharacter/xsm, 'without a warning' );
+};
+
+########################################################################
+subtest 'streams' => sub {
+########################################################################
+  my %expected = (
+    stream         => qq(one,["\xe2\x98\xba"]),
+    stream_binary  => "\xff\x00\r\n\xe9",
+    stream_empty   => 'ab',
+    stream_nothing => q{},
+    stream_large   => 'x' x 20_000_000,
+  );
+
+  foreach my $test ( sort keys %expected ) {
+    my ( $stderr, @sent ) = invoke($test);
+
+    is_deeply( [ map { $_->{path} } @sent ], ['response'], "$test: one response" )
+      or next;
+
+    ok( $sent[0]->{body} eq $expected{$test}, "$test: body" );
+    is_deeply( $sent[0]->{trailers}, {}, "$test: no error" );
+    unlike( $stderr, qr/error|accepted/ixsm, "$test: nothing is logged" );
+  }
+};
+
+########################################################################
+subtest 'streaming error before anything is sent' => sub {
+########################################################################
+  my %expected = (
+    stream_die_first => qr/\Aearly\s\x{263a}$/xsm,
+    stream_wide      => qr/\Awrite[(][)]\sneeds\sbytes/xsm,
+  );
+
+  foreach my $test ( sort keys %expected ) {
+    my ( undef, @sent ) = invoke($test);
+
+    is_deeply( [ map { $_->{path} } @sent ], ['error'], "$test: is an invocation error" )
+      or next;
+
+    like( decode_json( $sent[0]->{body} )->{errorMessage}, $expected{$test}, "$test: message" );
+  }
+};
+
+########################################################################
+subtest 'streaming error after something is sent' => sub {
+########################################################################
+  my ( $type, $body ) = map {"Lambda-Runtime-Function-Error-$_"} qw(Type Body);
+
+  my %expected = (
+    stream_die         => qr/\Alate\s\x{263a}$/xsm,
+    stream_wide_second => qr/\Awrite[(][)]\sneeds\sbytes/xsm,
+  );
+
+  foreach my $test ( sort keys %expected ) {
+    my ( $stderr, @sent ) = invoke($test);
+
+    is_deeply( [ map { $_->{path} } @sent ], ['response'], "$test: one response" )
+      or next;
+
+    is( $sent[0]->{body},              'partial',      "$test: body" );
+    is( $sent[0]->{trailer},           "$type, $body", "$test: trailers are declared" );
+    is( $sent[0]->{trailers}->{$type}, 'Exception',    "$test: type" );
+    like( decode_json( decode_base64( $sent[0]->{trailers}->{$body} ) )->{errorMessage}, $expected{$test}, "$test: message" );
+    like( $stderr, qr/streaming\serror/xsm,                                                                "$test: is logged" );
+  }
+
+  my ( $stderr, @sent ) = invoke('stream_die_closed');
+
+  is_deeply( [ @{ $sent[0] }{qw(body trailers)} ], [ 'all', {} ], 'after close: the response was complete' );
+  is( scalar @sent, 1, 'after close: nothing else is sent' );
+  like( $stderr, qr/streaming\serror:\stoo\slate/xsm, 'after close: is logged' );
+};
+
+########################################################################
+subtest 'stream is not accepted' => sub {
+########################################################################
+  foreach my $test (qw(stream_large stream_ignore)) {
+    my ( $stderr, @sent ) = invoke( $test, drop => 1 );
+    like( $stderr, qr/could\snot\swrite\sto\sthe\sstream/xsm, "$test: connection is lost" );
+  }
+
+  my ($stderr) = invoke( 'stream', response_status => '500 Error' );
+  like( $stderr, qr/stream\swas\snot\saccepted:\s500\sError/xsm, 'reason is logged' );
 };
 
 ########################################################################
