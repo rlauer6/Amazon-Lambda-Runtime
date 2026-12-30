@@ -6,6 +6,10 @@ use warnings;
 use Amazon::Lambda::Runtime;
 use Amazon::Lambda::Runtime::Util qw(exception_message to_utf8);
 use English qw(-no_match_vars);
+use Readonly;
+
+# A client of a function URL gets this, so the reason is only in the log
+Readonly::Scalar my $INIT_ERROR => 'Could not initialize the function. See its log.';
 
 ########################################################################
 sub main {
@@ -62,7 +66,7 @@ sub init_error {
 
   # The handler's object may not exist, so use our own. A problem here must
   # not hide the original error.
-  my $sent = eval { return Amazon::Lambda::Runtime->new->send_init_error( $err, 'Runtime.InitError' ); };
+  my $sent = eval { return Amazon::Lambda::Runtime->new->send_init_error( $INIT_ERROR, 'Runtime.InitError' ); };
 
   if ( !$sent ) {
     print {*STDERR} "ERROR: Could not report the error to Lambda\n$EVAL_ERROR\n";
@@ -94,9 +98,10 @@ the C<LAMBDA_MODULE> environment variable, sets C<_HANDLER> to the
 module's C<handler> method, constructs the runtime object, and enters
 the Lambda Runtime API event loop.
 
-If the module cannot be loaded or its C<new()> dies, the error is logged,
-reported to Lambda as an initialization error, and the script exits with a
-status of 1.
+If the module cannot be loaded or its C<new()> dies, the error is logged and
+the script exits with a status of 1. Lambda is told that the function could
+not be initialized, but not why, because a client of a function URL can get
+the message. See L<Amazon::Lambda::Runtime/Initialization errors>.
 
 =head1 AUTHOR
 

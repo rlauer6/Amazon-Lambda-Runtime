@@ -253,6 +253,10 @@ C<Lambda-Runtime-Function-Error-Body> trailers. The body is Base64 encoded
 JSON with an C<errorType> and an C<errorMessage>. For a function URL or API
 Gateway the message is the request id, not the text of the exception.
 
+A client of a function URL does not get the trailers. It gets the part that
+was sent, and nothing that says the rest is missing. If that matters, end
+your response with something that the client can check for.
+
 If your coderef dies after it calls C<close>, the error is only logged.
 
 =head1 AUTHOR

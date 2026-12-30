@@ -23,6 +23,8 @@ Two other things are more private now:
   cookies, `Authorization` headers and message bodies.
 - If a handler dies, a client of an ALB, a function URL or API Gateway gets a
   request id instead of the text of the exception. The log has both.
+- If a handler can't be loaded, the caller is told only that. The reason is in
+  the log, after `Could not initialize runtime`.
 
 ## Incompatible changes
 
@@ -75,11 +77,12 @@ not use it are still sent as `application/octet-stream`. See
 
 ### Errors
 
-- If a handler can't be loaded, or its `new` dies, the error is reported to
-  Lambda. If your initialization fails, just `die`.
+- If a handler can't be loaded, or its `new` dies, the reason is logged and
+  the caller gets a `Runtime.InitError`. If your initialization fails, just
+  `die`.
 - Exceptions can be objects or references. An object used to end the process.
-- If Lambda does not accept a response, the reason is logged and the runtime
-  tries to report an error.
+- If Lambda does not accept a response, the reason is logged and the caller
+  gets an error.
 
 ### Text
 
@@ -93,7 +96,9 @@ not use it are still sent as `application/octet-stream`. See
   - Before the first write, it is now an invocation error. If the event is an
     HTTP request, the client gets a 500 response. Lambda counts that as a
     success, so it is not in the function's `Errors` metric.
-  - After that, the error is sent in trailers and the process continues.
+  - After that, the error is logged and sent to Lambda in trailers, and the
+    process continues. A client of a function URL does not get the trailers,
+    so it can't tell that the response is not complete.
 - Writing an empty string ended the stream.
 - A lost connection ended the process.
 

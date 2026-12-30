@@ -243,6 +243,8 @@ write_module( DieObject => qq{$parent\nsub new { die bless {}, 'My::Error'; }} )
 write_module( NoObject  => qq{$parent\nsub new { return; }} );
 write_module( NoNew     => q{} );
 
+my $INIT_ERROR = 'Could not initialize the function. See its log.';
+
 my @INIT_ERRORS = (
   [ 'no LAMBDA_MODULE',             undef,       qr/no\sLAMBDA_MODULE/xsm ],
   [ 'module does not exist',        'Missing',   qr/locate\sMissing[.]pm/xsm ],
@@ -265,6 +267,9 @@ foreach my $test (@INIT_ERRORS) {
     is( $status, 1, 'exit status' );
     like( $stderr, qr/ERROR:\sCould\snot\sinitialize\sruntime/xsm, 'logged' );
 
+    my ($reason) = $stderr =~ /initialize\sruntime\n(.*)\z/xsm;
+    like( $reason, $expected, 'with the reason' );
+
     foreach my $var ( sort keys %SECRETS ) {
       unlike( $stderr, qr/\Q$SECRETS{$var}\E/xsm, "$var is not logged" );
     }
@@ -276,8 +281,8 @@ foreach my $test (@INIT_ERRORS) {
 
     my $error = decode_json( $requests[0]->{body} );
 
-    is( $error->{errorType}, 'Runtime.InitError', 'error type' );
-    like( $error->{errorMessage}, $expected, 'error message' );
+    is( $error->{errorType},    'Runtime.InitError', 'error type' );
+    is( $error->{errorMessage}, $INIT_ERROR,         'the reason is not sent' );
   };
 }
 
@@ -634,11 +639,17 @@ subtest 'stream is not accepted' => sub {
 ########################################################################
 subtest 'response is not accepted' => sub {
 ########################################################################
-  my ( $stderr, @sent ) = invoke( 'bytes', response_status => '413 Too Large' );
+  my ( $stderr, @sent ) = invoke( 'bytes', response_status => '500 Error' );
 
   is_deeply( [ map { $_->{path} } @sent ], [qw(response error)], 'an error is reported' );
   is( decode_json( $sent[-1]->{body} )->{errorType}, 'Runtime.ResponseError', 'error type' );
-  like( $stderr, qr/could\snot\ssend\sthe\sresponse:\s413\sToo\sLarge/xsm, 'and the reason is logged' );
+  like( $stderr, qr/could\snot\ssend\sthe\sresponse:\s500\sError/xsm, 'and the reason is logged' );
+
+  # Lambda tells the caller, and refuses another error
+  ( $stderr, @sent ) = invoke( 'bytes', response_status => '413 Too Large' );
+
+  is_deeply( [ map { $_->{path} } @sent ], [qw(response)], 'too large: no other report' );
+  like( $stderr, qr/could\snot\ssend\sthe\sresponse:\s413\sToo\sLarge/xsm, 'too large: the reason is logged' );
 };
 
 ########################################################################
@@ -649,8 +660,8 @@ subtest 'init errors can be objects and have any character' => sub {
 
   my ( $status, $stderr, @requests ) = run_plambda('DieMessage');
 
-  is( $status,                                             1,          'exit status' );
-  is( decode_json( $requests[0]->{body} )->{errorMessage}, "\x{263a}", 'reported to Lambda' );
+  is( $status,                                             1,           'exit status' );
+  is( decode_json( $requests[0]->{body} )->{errorMessage}, $INIT_ERROR, 'reported to Lambda' );
   like( $stderr, qr/\xe2\x98\xba/xsm, 'logged' );
   unlike( $stderr, qr/Wide\scharacter/xsm, 'without a warning' );
 };

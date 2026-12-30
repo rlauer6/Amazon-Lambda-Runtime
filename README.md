@@ -23,6 +23,7 @@
   * [send\_invocation\_response](#send_invocation_response)
   * [send\_streaming\_response](#send_streaming_response)
 * [NOTES](#notes)
+  * [Initialization errors](#initialization-errors)
   * [Logging](#logging)
   * [AWS Reference Implementation](#aws-reference-implementation)
 * [SEE ALSO](#see-also)
@@ -202,7 +203,8 @@ To set the HTTP status, the content type or other headers, call
 
 Write bytes, such as the output of `encode_json`, not characters. If the
 coderef dies after it has started to write, the caller gets the part that was
-sent and the error in trailers.
+sent. The error is logged, and sent to Lambda in trailers, but a client of a
+function URL does not get them.
 
 See [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AWriter) for the full writer API, and what
 happens when there is an error.
@@ -245,7 +247,8 @@ requirements.
 
 Constructor for the runtime object. You can override this but **must**
 call `SUPER::new`. If your initialization fails, `die`. The error is
-reported to Lambda as an initialization error.
+logged, and Lambda is told that the function could not be initialized. See
+["Initialization errors"](#initialization-errors).
 
 - loglevel
 
@@ -280,7 +283,8 @@ from `encode_json`, or characters, from `to_json`.
 
 Any other reference is an error. If you have a hash or an array, return
 `encode_json` of it. If Lambda does not accept a response, because it is
-too large for example, the reason is logged and reported as a function error.
+too large for example, the reason is logged and the caller gets a function
+error.
 
 ## register\_event\_handler
 
@@ -328,7 +332,11 @@ process. `$message` can be anything that you can throw.
 
 Reports an initialization error. You don't normally need to call this. If
 initialization fails, `die` in your `new()` override. `plambda.pl` will
-report the error to Lambda and exit without entering the event loop.
+log the error, report the failure to Lambda and exit without entering the
+event loop.
+
+A client of a function URL can get `$message`, so don't put anything
+private in it.
 
 ## next\_event
 
@@ -341,8 +349,9 @@ it logs the reason, if there is an error.
 
     send_invocation_response($response)
 
-Internal. Sends a response string to the Lambda service. Returns false, and
-logs the reason, if Lambda does not accept it.
+Internal. Sends a response string to the Lambda service. If Lambda does not
+accept it, logs the reason, makes sure that the caller gets an error, and
+returns false.
 
 ## send\_streaming\_response
 
@@ -353,6 +362,26 @@ chunks via [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%
 error. It has already been logged, and reported if that was possible.
 
 # NOTES
+
+## Initialization errors
+
+If your module can't be loaded, or its `new()` dies, every caller gets this
+error:
+
+    {
+      "errorType": "Runtime.InitError",
+      "errorMessage": "Could not initialize the function. See its log."
+    }
+
+The caller may be anyone who has your function URL, so the message does not
+have the reason. Look in the function's CloudWatch log group for
+`Could not initialize runtime`. The reason comes after it:
+
+    ERROR: Could not initialize runtime
+    Can't locate Some/Module.pm in @INC ...
+
+That one usually means that a module is not in your `cpanfile`, or that
+`LAMBDA_MODULE` is not the name of your class.
 
 ## Logging
 

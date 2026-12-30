@@ -1,5 +1,23 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.3.0-2]:
+	* release-notes/release-notes-2.3.0.md: init errors, trailers
+
+	[code]:
+	* bin/plambda.pl.in
+	- pod
+	(init_error): send a generic message to Lambda, log the reason
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- pod, document initialization errors
+	(run): do not report an error here if a response is not accepted
+	(send_invocation_response): do it here, but not after a 413
+	* lib/Amazon/Lambda/Runtime/Writer.pm.in
+	- pod, clients of a function URL do not get the trailers
+
+	[tests]:
+	* t/runtime-api.t: init errors, response too large
+
+
 	[2.3.0-1]:
 	* release-notes/release-notes-2.3.0.md: HTTP errors
 
