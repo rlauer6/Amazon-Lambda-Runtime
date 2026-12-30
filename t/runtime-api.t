@@ -522,6 +522,52 @@ subtest 'streaming error after something is sent' => sub {
 };
 
 ########################################################################
+subtest 'HTTP clients do not get exceptions' => sub {
+########################################################################
+  my %events = (
+    'function URL' => '"requestContext":{"http":{"path":"/"}}',
+    'API Gateway'  => '"httpMethod":"GET","requestContext":{"apiId":"x"}',
+  );
+
+  my $private = 'Internal Server Error, request_id=id-1';
+
+  foreach my $name ( sort keys %events ) {
+    my $http = sub {
+      my ($test) = @_;
+      return invoke( $test, event => qq({"test":"$test",$events{$name}}) );
+    };
+
+    foreach my $test (qw(stream_die_first stream_wide http_die)) {
+      my ( $stderr, @sent ) = $http->($test);
+
+      is_deeply( [ map { $_->{path} } @sent ], ['response'], "$name, $test: one response" )
+        or next;
+
+      my ( $json, $body ) = split /\0{8}/xsm, $sent[0]->{body}, 2;
+
+      is( decode_json($json)->{statusCode}, 500, "$name, $test: status" );
+      is_deeply( decode_json($body),   { error => '500 Internal Server Error', request_id => 'id-1' }, "$name, $test: body" );
+      is_deeply( $sent[0]->{trailers}, {}, "$name, $test: no trailers" );
+      like( $stderr, qr/request_id=id-1\sstreaming\serror:\s\w/xsm, "$name, $test: is logged" );
+    }
+
+    my ( undef, $late ) = $http->('stream_die');
+    my $trailer = decode_json( decode_base64( $late->{trailers}->{'Lambda-Runtime-Function-Error-Body'} ) );
+    is( $trailer->{errorMessage}, $private, "$name: trailers" );
+
+    my ( $stderr, $error ) = $http->('die');
+    is( $error->{path},                                'error',  "$name: not a stream" );
+    is( decode_json( $error->{body} )->{errorMessage}, $private, "$name: not a stream, message" );
+    like( $stderr, qr/request_id=id-1\s\xc3\xa9/xsm, "$name: not a stream, is logged" );
+  }
+
+  # an ALB can't use a stream
+  my ( undef, $alb )
+    = invoke( 'stream_die_first', event => '{"test":"stream_die_first","httpMethod":"GET","requestContext":{"elb":{}}}' );
+  is( $alb->{path}, 'error', 'ALB' );
+};
+
+########################################################################
 subtest 'HTTP status and headers of a stream' => sub {
 ########################################################################
   my $html = { 'Content-Type' => 'text/html', 'X-Number' => '1' };

@@ -237,13 +237,21 @@ closing explicitly.
 =head1 ERRORS
 
 If your coderef dies before it writes anything, the error is reported to
-Lambda in the same way as an error in a handler.
+Lambda in the same way as an error in a handler. If the event is a request
+from a function URL or API Gateway, the client gets a 500 response with the
+request id. The error is logged, but Lambda considers the invocation a
+success, so it is not in the function's C<Errors> metric.
+
+Do your work in the coderef, not before you return it. If the handler itself
+dies, the error is in the metric, but a function URL that streams sends the
+client the error with a status of 200.
 
 After that it is too late to change the response, and Lambda considers the
 invocation a success. The error is logged, and sent at the end of the
 response in the C<Lambda-Runtime-Function-Error-Type> and
 C<Lambda-Runtime-Function-Error-Body> trailers. The body is Base64 encoded
-JSON with an C<errorType> and an C<errorMessage>.
+JSON with an C<errorType> and an C<errorMessage>. For a function URL or API
+Gateway the message is the request id, not the text of the exception.
 
 If your coderef dies after it calls C<close>, the error is only logged.
 

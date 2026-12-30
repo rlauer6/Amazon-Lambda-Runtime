@@ -1,4 +1,20 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[2.3.0-1]:
+	* release-notes/release-notes-2.3.0.md: HTTP errors
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- pod
+	(run): do not send exceptions to HTTP clients
+	(send_streaming_response): likewise, send a 500 response
+	(_is_http_event, _client_error, _send_http_error, _log_exception): new
+	* lib/Amazon/Lambda/Runtime/Writer.pm.in: pod
+
+	[tests]:
+	* t/runtime-api.t: HTTP errors
+
+
 	[2.3.0]:
 	* VERSION: bump
 	* test-requires: JSON 4.10, -JSON:PP (core)

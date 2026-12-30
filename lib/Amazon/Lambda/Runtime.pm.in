@@ -198,8 +198,8 @@ sub run {
       my $err = $EVAL_ERROR;
 
       if ($err) {
-        $self->get_logger->error( exception_message($err) );
-        $self->send_invocation_error( $err, 'Exception' );
+        $self->_log_exception($err);
+        $self->send_invocation_error( $self->_client_error($err), 'Exception' );
       }
       elsif ( ref $response eq 'CODE' ) {
         $self->get_logger->debug('streaming response');
@@ -242,14 +242,18 @@ sub send_streaming_response {
   my $err = $ok ? $writer->get_failure : $EVAL_ERROR;
 
   if ( !$ok || $err ) {
-    $self->get_logger->error( sprintf 'streaming error: %s', exception_message($err) );
+    $self->_log_exception( $err, 'streaming error: ' );
   }
 
   my $sock = $writer->get_sock;
 
-  # nothing was sent, so this is like an error in any other handler
+  # Nothing was sent, so this is like an error in any other handler. But if
+  # we report it, a streaming function URL sends the client a 200.
   if ( !$sock ) {
-    $self->send_invocation_error( $err, 'Exception' );
+    if ( !$self->_is_http_event || !$self->_send_http_error ) {
+      $self->send_invocation_error( $self->_client_error($err), 'Exception' );
+    }
+
     return;
   }
 
@@ -257,7 +261,7 @@ sub send_streaming_response {
   if ( !$writer->get_closed ) {
     my %trailers = (
       $ERROR_TYPE_TRAILER => 'Exception',
-      $ERROR_BODY_TRAILER => encode_base64( _error_content( $err, 'Exception' ), q{} ),
+      $ERROR_BODY_TRAILER => encode_base64( _error_content( $self->_client_error($err), 'Exception' ), q{} ),
     );
 
     if ( !eval { $writer->close(%trailers); return 1; } ) {
@@ -270,6 +274,69 @@ sub send_streaming_response {
   $sock->close;
 
   return $ok && $accepted;
+}
+
+########################################################################
+# A function URL or API Gateway. Not an ALB, which cannot use a stream.
+########################################################################
+sub _is_http_event {
+########################################################################
+  my ($self) = @_;
+
+  my $event   = $self->get_event;
+  my $context = ref $event eq 'HASH' ? $event->{requestContext} : undef;
+
+  return 0
+    if ref $context ne 'HASH' || $context->{elb};
+
+  return $context->{http} || $event->{httpMethod} ? 1 : 0;
+}
+
+########################################################################
+# An HTTP client may be anyone, so it does not get the text of an
+# exception. The request id is enough to find it in the log.
+########################################################################
+sub _client_error {
+########################################################################
+  my ( $self, $err ) = @_;
+
+  return $err
+    if !$self->_is_http_event;
+
+  return sprintf 'Internal Server Error, request_id=%s', $self->get_request_id // q{};
+}
+
+########################################################################
+sub _send_http_error {
+########################################################################
+  my ($self) = @_;
+
+  my $writer = Amazon::Lambda::Runtime::Writer->new( { connect => sub { return $self->_start_stream(@_); } } );
+
+  my $ok = eval {
+    $writer->http_response( status => 500, headers => { 'Content-Type' => 'application/json' } );
+    $writer->write( encode_json( { error => '500 Internal Server Error', request_id => $self->get_request_id } ) );
+    $writer->close;
+
+    return 1;
+  };
+
+  if ( !$ok ) {
+    $self->_log_exception($EVAL_ERROR);
+  }
+
+  my $sock = $writer->get_sock;
+
+  return 0
+    if !$sock;
+
+  if ($ok) {
+    $self->_check_stream_reply($sock);
+  }
+
+  $sock->close;
+
+  return 1;
 }
 
 ########################################################################
@@ -489,6 +556,21 @@ sub _error_content {
 }
 
 ########################################################################
+sub _log_exception {
+########################################################################
+  my ( $self, $err, $prefix ) = @_;
+
+  $self->get_logger->error(
+    sprintf 'request_id=%s %s%s',
+    $self->get_request_id // q{},
+    $prefix // q{},
+    exception_message($err)
+  );
+
+  return;
+}
+
+########################################################################
 sub _log_failure {
 ########################################################################
   my ( $self, $action, $result ) = @_;
@@ -581,6 +663,10 @@ If your handler B<dies>, the runtime catches the exception and
 automatically reports C<$EVAL_ERROR> to the Lambda service as a function
 error. You can throw a string, an object or a reference. See
 L<Amazon::Lambda::Runtime::Util/exception_message>.
+
+If the event is a request from a function URL or API Gateway, the text of the
+exception is only logged, because the client could be anyone. The error has
+the request id instead.
 
 =item *
 

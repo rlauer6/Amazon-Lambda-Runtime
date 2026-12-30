@@ -86,6 +86,11 @@ The runtime wraps your handler in an `eval` block.
 automatically reports `$EVAL_ERROR` to the Lambda service as a function
 error. You can throw a string, an object or a reference. See
 ["exception\_message" in Amazon::Lambda::Runtime::Util](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AUtil#exception_message).
+
+    If the event is a request from a function URL or API Gateway, the text of the
+    exception is only logged, because the client could be anyone. The error has
+    the request id instead.
+
 - For more controlled error reporting without crashing the process, use
 `send_invocation_error($message, $type)`.
 

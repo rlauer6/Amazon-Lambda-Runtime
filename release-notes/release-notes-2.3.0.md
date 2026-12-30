@@ -21,8 +21,8 @@ Two other things are more private now:
 
 - Events are not logged by default. They were logged in full, including
   cookies, `Authorization` headers and message bodies.
-- If an ALB handler dies, the client gets a request id instead of the text of
-  the exception.
+- If a handler dies, a client of an ALB, a function URL or API Gateway gets a
+  request id instead of the text of the exception. The log has both.
 
 ## Incompatible changes
 
@@ -90,7 +90,9 @@ not use it are still sent as `application/octet-stream`. See
 ### Streams
 
 - If a handler died, the process exited and the response looked complete.
-  - Before the first write, it is now an invocation error.
+  - Before the first write, it is now an invocation error. If the event is an
+    HTTP request, the client gets a 500 response. Lambda counts that as a
+    success, so it is not in the function's `Errors` metric.
   - After that, the error is sent in trailers and the process continues.
 - Writing an empty string ended the stream.
 - A lost connection ended the process.
