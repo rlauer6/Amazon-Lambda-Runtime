@@ -244,7 +244,8 @@ reported to Lambda as an initialization error.
 
 - timeout
 
-    HTTP timeout in seconds for communicating with the Runtime API. Default: 10.
+    HTTP timeout in seconds for sending a response or an error to the Runtime
+    API. Default: 10. There is no timeout when it waits for the next event.
 
 ## handler
 
@@ -322,7 +323,8 @@ report the error to Lambda and exit without entering the event loop.
 
     next_event()
 
-Internal. Polls the Lambda Runtime API for the next event.
+Internal. Waits for the next event from the Lambda Runtime API. Dies, after
+it logs the reason, if there is an error.
 
 ## send\_invocation\_response
 

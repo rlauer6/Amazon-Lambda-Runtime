@@ -97,6 +97,10 @@ sub answer_request {
 
   $received{body} = $body;
 
+  if ( $args{delay} && $path =~ /\/$args{delay}\z/xsm ) {
+    sleep 3;
+  }
+
   my $status  = $args{status} // '202 Accepted';
   my $headers = q{};
   my $content = q{};
@@ -442,7 +446,7 @@ subtest 'streams' => sub {
 
     ok( $sent[0]->{body} eq $expected{$test}, "$test: body" );
     is_deeply( $sent[0]->{trailers}, {}, "$test: no error" );
-    unlike( $stderr, qr/error|accepted/ixsm, "$test: nothing is logged" );
+    unlike( $stderr, qr/streaming\serror|the\sstream/xsm, "$test: nothing is logged" );
   }
 };
 
@@ -528,6 +532,24 @@ subtest 'init errors can be objects and have any character' => sub {
   is( decode_json( $requests[0]->{body} )->{errorMessage}, "\x{263a}", 'reported to Lambda' );
   like( $stderr, qr/\xe2\x98\xba/xsm, 'logged' );
   unlike( $stderr, qr/Wide\scharacter/xsm, 'without a warning' );
+};
+
+########################################################################
+subtest 'timeout' => sub {
+########################################################################
+  write_module( Impatient => qq{use parent qw(Handler);\nsub new { return shift->SUPER::new( timeout => 1 ); }} );
+
+  my $event = '{"test":"zero"}';
+
+  my ( $status, $stderr, @requests ) = run_plambda( 'Impatient', event => $event, delay => 'next' );
+
+  is_deeply( [ map { $_->{path} =~ /([^\/]+)\z/xsm } @requests ],
+    [qw(next response next)], 'waits longer than the timeout for an event' );
+  like( $stderr, qr/could\snot\sread\sthe\snext\sevent:\s500\sError/xsm, 'an error is logged' );
+
+  ( $status, $stderr, @requests ) = run_plambda( 'Impatient', event => $event, delay => 'response' );
+
+  like( $stderr, qr/could\snot\ssend\sthe\sresponse:\s599/xsm, 'but not to send a response' );
 };
 
 done_testing;

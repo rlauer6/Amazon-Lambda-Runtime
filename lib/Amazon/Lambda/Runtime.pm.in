@@ -64,6 +64,7 @@ Readonly::Scalar our $INVOCATION_RESPONSE  => 'http://%s/%s/runtime/invocation/%
 Readonly::Scalar our $ERROR_TYPE_TRAILER   => 'Lambda-Runtime-Function-Error-Type';
 Readonly::Scalar our $ERROR_BODY_TRAILER   => 'Lambda-Runtime-Function-Error-Body';
 Readonly::Scalar our $TIMEOUT              => 10;
+Readonly::Scalar our $NEXT_EVENT_TIMEOUT   => 365 * 24 * 60 * 60;  # HTTP::Tiny has no way to turn it off
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -339,7 +340,13 @@ sub next_event {
 
   $self->get_logger->debug('next_event');
 
-  my $rsp = $self->get_ua->get($url);
+  # There may not be another event for a long time, and Lambda freezes the
+  # process while it waits. AWS says not to have a timeout.
+  my $ua = $self->get_ua;
+
+  $ua->timeout($NEXT_EVENT_TIMEOUT);
+  my $rsp = $ua->get($url);
+  $ua->timeout( $self->get_timeout );
 
   $self->get_logger->trace(
     sub {
@@ -347,8 +354,10 @@ sub next_event {
     }
   );
 
-  die 'could not read next event successfully'
-    if !$rsp->{success};
+  if ( !$rsp->{success} ) {
+    $self->_log_failure( 'read the next event', $rsp );
+    die "could not read next event successfully\n";
+  }
 
   $self->set_event( decode_json $rsp->{content} );
 
@@ -746,7 +755,8 @@ environment variable.
 
 =item timeout
 
-HTTP timeout in seconds for communicating with the Runtime API. Default: 10.
+HTTP timeout in seconds for sending a response or an error to the Runtime
+API. Default: 10. There is no timeout when it waits for the next event.
 
 =back
 
@@ -837,7 +847,8 @@ report the error to Lambda and exit without entering the event loop.
 
  next_event()
 
-Internal. Polls the Lambda Runtime API for the next event.
+Internal. Waits for the next event from the Lambda Runtime API. Dies, after
+it logs the reason, if there is an error.
 
 =head2 send_invocation_response
 

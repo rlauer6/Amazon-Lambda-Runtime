@@ -1,4 +1,16 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[2.2.4-5]:
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime.pm.in
+	- pod
+	(next_event): no timeout, log the reason for an error
+
+	[tests]:
+	* t/runtime-api.t: timeouts
+
+
 	[2.2.4-4]:
 
 	[code]:
