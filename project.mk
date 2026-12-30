@@ -23,6 +23,8 @@ $(PERL_VERSION_FILE): docker/Dockerfile
 	echo "$$version" > $@; \
 	echo "Perl version: $$version"
 
+# If you publish the same version again the cpanfile does not change, so
+# Docker does not install it. Use: make alr-base NOCACHE=--no-cache
 .PHONY: alr-base
 alr-base: cpanfile $(PERL_VERSION_FILE) ## build and push the alr-base Lambda runtime image (maintainer only)
 	$(NO_ECHO)test -n "$$(command -v alr-helper)" || { \
@@ -41,6 +43,7 @@ alr-base: cpanfile $(PERL_VERSION_FILE) ## build and push the alr-base Lambda ru
 	test -z "$$ecr_uri" && { \
 	    echo "ERROR: could not determine ECR URI for $(ALR_BASE_IMAGE)" >&2; exit 1; \
 	}; \
+	alr-helper ecr-login $$ecr_uri; \
 	cp cpanfile docker/cpanfile; \
 	echo 'requires "Amazon::Lambda::Runtime", "$(VERSION)";' >>docker/cpanfile; \
 	docker build $(NOCACHE) \

@@ -1,5 +1,13 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.3.0-3]:
+	* docker/Dockerfile
+	- install in an empty directory, cache only the downloads
+	- remove rsync
+	* project.mk
+	(alr-base): log in to ECR, document NOCACHE
+
+
 	[2.3.0-2]:
 	* release-notes/release-notes-2.3.0.md: init errors, trailers
 

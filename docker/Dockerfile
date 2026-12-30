@@ -15,7 +15,7 @@ ARG EXTRA_BUILD_PACKAGES=""
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         perl libssl3 libexpat1 zlib1g ca-certificates \
-        gcc make rsync libssl-dev libexpat-dev zlib1g-dev libperl-dev curl \
+        gcc make libssl-dev libexpat-dev zlib1g-dev libperl-dev curl \
         ${EXTRA_BUILD_PACKAGES} && \
     curl -fsSL https://raw.githubusercontent.com/skaji/cpm/main/cpm | perl - install -g App::cpm && \
     apt-get clean && \
@@ -26,11 +26,12 @@ RUN mkdir -p /usr/src/app/local
 
 COPY cpanfile /usr/src/app
 
-RUN --mount=type=cache,target=/cache/local-debian \
-  rsync -a /usr/src/app/local/ /cache/local-debian && \
-  PERL5LIB=/cache/local-debian/lib/perl5 cpm install --show-build-log-on-failure --use-install-command -L /cache/local-debian ${RESOLVER} && \
-  rm -rf /usr/src/app/local && \
-  cp -a /cache/local-debian /usr/src/app/local
+# Only downloads are cached. If installed modules were, the image would have
+# old versions, and modules that are not in the cpanfile. cpm runs a
+# distribution's postamble only if it has --use-install-command.
+RUN --mount=type=cache,target=/root/.perl-cpm/cache \
+  cpm install --show-build-log-on-failure --use-install-command \
+    -L /usr/src/app/local ${RESOLVER}
 
 ########################################################################
 FROM debian:trixie-slim
