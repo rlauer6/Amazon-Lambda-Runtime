@@ -122,11 +122,13 @@ Amazon::Lambda::Runtime::Event::S3 - S3 event handler for Lambda
 
  use parent qw(Amazon::Lambda::Runtime::Event::S3);
 
+ use Amazon::Lambda::Runtime::Util qw(s3_object_key);
+
  # handle all S3 events
  sub on_s3_event {
    my ($self, $record) = @_;
    my $bucket = $record->{s3}{bucket}{name};
-   my $key    = $record->{s3}{object}{key};
+   my $key    = s3_object_key($record);
  }
 
  # or handle specific event types
@@ -156,6 +158,10 @@ Amazon::Lambda::Runtime::Event::S3 - S3 event handler for Lambda
 
 Handles S3 events delivered to a Lambda function, either directly
 or via an SNS envelope. Dispatches on the S3 event operation type.
+
+S3 encodes the name of the file in the event. Use
+L<Amazon::Lambda::Runtime::Util/s3_object_key> to get the real one, or files
+with a space or other special characters in the name won't be found.
 
 =head1 METHODS
 

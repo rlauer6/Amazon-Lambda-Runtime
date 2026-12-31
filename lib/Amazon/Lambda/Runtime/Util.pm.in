@@ -6,10 +6,11 @@ use warnings;
 use JSON::PP;
 use overload ();
 use Scalar::Util qw(blessed);
+use URI::Escape qw(uri_unescape);
 
 use parent qw(Exporter);
 
-our @EXPORT_OK = qw(exception_message from_utf8 to_utf8);
+our @EXPORT_OK = qw(exception_message from_utf8 s3_object_key to_utf8);
 
 our $VERSION = '@PACKAGE_VERSION@';
 
@@ -41,6 +42,24 @@ sub from_utf8 {
     if utf8::downgrade( $bytes, 1 ) && utf8::decode($bytes);
 
   return $text;
+}
+
+########################################################################
+# The name of the file. S3 encodes it like a form does: a space is a +
+########################################################################
+sub s3_object_key {
+########################################################################
+  my ($record) = @_;
+
+  my $key = $record->{s3}->{object}->{key};
+
+  return $key
+    if !defined $key;
+
+  $key =~ s/[+]/ /xsmg;
+
+  # escapes are bytes, so decode the text after they are replaced
+  return from_utf8( uri_unescape($key) );
 }
 
 ########################################################################
@@ -146,6 +165,18 @@ address.
 
 Returns a string of characters. If C<$string> is not valid UTF-8 it is
 returned as is.
+
+=head2 s3_object_key
+
+ s3_object_key($record)
+
+Returns the name of the file in an S3 event record. Always use this to get
+the name. S3 encodes it in the event, so C<my report.pdf> is
+C<my+report.pdf> in C<< $record->{s3}->{object}->{key} >>, and there is no
+such file in the bucket. The record is not changed.
+
+An event that S3 sends to EventBridge has another structure, and the name in
+it is not encoded.
 
 =head2 to_utf8
 

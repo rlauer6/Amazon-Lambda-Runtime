@@ -40,7 +40,3 @@
 ./lib/Amazon/Lambda/Runtime/Event/SQS.pm: \
     ./lib/Amazon/Lambda/Runtime/Event/Base.pm
 
-# ./test-1.8.0-25/MyApp-Lambda-Handler/lib/MyApp/Lambda/Handler/Event/S3.pm.in
-./test-1.8.0-25/MyApp-Lambda-Handler/lib/MyApp/Lambda/Handler/Event/S3.pm: \
-    ./lib/Amazon/Lambda/Runtime/Event/S3.pm
-

@@ -6,7 +6,7 @@ use warnings;
 use Test::More;
 
 use Amazon::Lambda::Runtime::Event::ALB;
-use Amazon::Lambda::Runtime::Util qw(exception_message from_utf8 to_utf8);
+use Amazon::Lambda::Runtime::Util qw(exception_message from_utf8 s3_object_key to_utf8);
 
 ########################################################################
 package My::Overload;
@@ -87,6 +87,28 @@ subtest 'exception_message' => sub {
   }
 
   undef $circular->{self};
+};
+
+########################################################################
+subtest 's3_object_key' => sub {
+########################################################################
+  my %keys = (
+    'incoming/a-b_c.pdf'       => 'incoming/a-b_c.pdf',
+    'my+report.pdf'            => 'my report.pdf',
+    'a%2Bb+100%25.pdf'         => 'a+b 100%.pdf',
+    '%252B'                    => '%2B',
+    'in%2Fcaf%C3%A9+%E2%98%BA' => "in/caf\x{e9} \x{263a}",
+    '%E9'                      => "\xe9",
+    q{0}                       => q{0},
+  );
+
+  foreach my $key ( sort keys %keys ) {
+    my $record = { s3 => { object => { key => $key } } };
+    is( s3_object_key($record), $keys{$key}, $key );
+    is( $record->{s3}->{object}->{key}, $key, 'the record is not changed' );
+  }
+
+  is( s3_object_key( {} ), undef, 'no key' );
 };
 
 ########################################################################

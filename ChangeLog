@@ -1,4 +1,16 @@
-Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
+Thu Dec 31 13:27:14 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[2.3.0-5]:
+	* release-notes/release-notes-2.3.0.md: s3_object_key
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime/Event/S3.pm.in: pod, use s3_object_key
+	* lib/Amazon/Lambda/Runtime/Event/SQS.pm.in: pod, S3 events
+	* lib/Amazon/Lambda/Runtime/Util.pm.in
+	(s3_object_key): new
+
+	[tests]:
+	* t/util.t: s3_object_key
 
 	[2.3.0-4]:
 	* README.md: generated

@@ -142,6 +142,14 @@ array. Any other message is passed to you as it was sent. If the message arrived
 via SNS the envelope is already unwrapped - you receive the inner
 payload directly regardless of how the message was sent.
 
+If S3 sends its events to the queue C<$body> has a list of C<Records>. S3
+encodes the names of the files, so use
+L<Amazon::Lambda::Runtime::Util/s3_object_key> to get them:
+
+ foreach my $s3_record ( @{ $body->{Records} } ) {
+   my $key = s3_object_key($s3_record);
+ }
+
 C<$record> is the raw SQS record hashref, available if you need
 metadata such as C<messageId>, C<receiptHandle>, or
 C<messageAttributes>.

@@ -79,6 +79,17 @@ not use it are still sent as `application/octet-stream`. See
 `exception_message` gets a string from anything that can be thrown.
 `from_utf8` and `to_utf8` convert between bytes and characters.
 
+`s3_object_key` gets the name of the file from an S3 event record. S3 encodes
+the name, so `my report.pdf` is `my+report.pdf` in the event. If your handler
+uses `$record->{s3}{object}{key}` as it is, it can't find files with a space
+or other special characters in the name. Use this instead:
+
+```perl
+use Amazon::Lambda::Runtime::Util qw(s3_object_key);
+
+my $key = s3_object_key($record);
+```
+
 ## Fixed
 
 ### Errors
