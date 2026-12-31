@@ -62,8 +62,9 @@ dependencies via a standard `cpanfile`.
 
 `Amazon::Lambda::Runtime` can be used directly to implement Perl Lambda
 functions and is also the runtime foundation used by
-[Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder), which provides higher-level tooling
-for building and packaging Perl Lambda applications.
+[Amazon::Lambda::Runtime::Builder](https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder),
+which provides higher-level tooling for building and packaging Perl Lambda
+applications. The builder is not on CPAN. Its README shows how to install it.
 
 ## The Execution Lifecycle
 
@@ -233,8 +234,8 @@ See [AWS::XRay](https://metacpan.org/pod/AWS%3A%3AXRay) on CPAN for full usage d
 
 ## Building an Image
 
-[Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) does all of this for you. To do it
-yourself, you need Docker and the AWS CLI.
+[Amazon::Lambda::Runtime::Builder](https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder)
+does all of this for you. To do it yourself, you need Docker and the AWS CLI.
 
 - 1. Build the base image
 
@@ -312,10 +313,11 @@ yourself, you need Docker and the AWS CLI.
 ## Deploying
 
 Building, deploying, and configuring a Perl Lambda container image can also
-be left to the companion [Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) distribution.
+be left to the companion distribution,
+[Amazon::Lambda::Runtime::Builder](https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder).
 Run `alr-builder install` to scaffold a new project directory, then
 `alr-builder check` to verify that your tools and IAM permissions are in
-place before your first build. See [Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) for
+place before your first build. See its documentation for
 the complete workflow, Makefile variable reference, and IAM permission
 requirements.
 
@@ -503,7 +505,7 @@ For reference, the equivalent AWS shell script custom runtime:
 
 # SEE ALSO
 
-[Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) - project scaffolding, build workflow,
+[Amazon::Lambda::Runtime::Builder](https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder) - project scaffolding, build workflow,
 and IAM permission checker
 
 [Amazon::Lambda::Runtime::Writer](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3AWriter) - streaming response writer

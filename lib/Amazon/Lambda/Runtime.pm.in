@@ -625,8 +625,9 @@ dependencies via a standard C<cpanfile>.
 
 C<Amazon::Lambda::Runtime> can be used directly to implement Perl Lambda
 functions and is also the runtime foundation used by
-L<Amazon::Lambda::Runtime::Builder>, which provides higher-level tooling
-for building and packaging Perl Lambda applications.
+L<Amazon::Lambda::Runtime::Builder|https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder>,
+which provides higher-level tooling for building and packaging Perl Lambda
+applications. The builder is not on CPAN. Its README shows how to install it.
 
 =head2 The Execution Lifecycle
 
@@ -828,8 +829,8 @@ See L<AWS::XRay> on CPAN for full usage details.
 
 =head2 Building an Image
 
-L<Amazon::Lambda::Runtime::Builder> does all of this for you. To do it
-yourself, you need Docker and the AWS CLI.
+L<Amazon::Lambda::Runtime::Builder|https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder>
+does all of this for you. To do it yourself, you need Docker and the AWS CLI.
 
 =over 4
 
@@ -911,10 +912,11 @@ After you change your code, build and push the image again, and then:
 =head2 Deploying
 
 Building, deploying, and configuring a Perl Lambda container image can also
-be left to the companion L<Amazon::Lambda::Runtime::Builder> distribution.
+be left to the companion distribution,
+L<Amazon::Lambda::Runtime::Builder|https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder>.
 Run C<alr-builder install> to scaffold a new project directory, then
 C<alr-builder check> to verify that your tools and IAM permissions are in
-place before your first build. See L<Amazon::Lambda::Runtime::Builder> for
+place before your first build. See its documentation for
 the complete workflow, Makefile variable reference, and IAM permission
 requirements.
 
@@ -1117,7 +1119,7 @@ For reference, the equivalent AWS shell script custom runtime:
 
 =head1 SEE ALSO
 
-L<Amazon::Lambda::Runtime::Builder> - project scaffolding, build workflow,
+L<Amazon::Lambda::Runtime::Builder|https://github.com/rlauer6/Amazon-Lambda-Runtime-Builder> - project scaffolding, build workflow,
 and IAM permission checker
 
 L<Amazon::Lambda::Runtime::Writer> - streaming response writer
