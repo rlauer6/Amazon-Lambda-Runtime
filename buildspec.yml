@@ -18,6 +18,7 @@ extra-files:
   - ChangeLog
   - share:
       - README.md
+      - share/Dockerfile
 resources:
   bugtracker:
     mailto: rclauer@gmail.com

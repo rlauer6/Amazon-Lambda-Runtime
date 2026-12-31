@@ -1,15 +1,21 @@
 # Amazon::Lambda::Runtime - base image
-# Provides the Perl Lambda runtime with all dependencies pre-installed.
-# Handler distributions are layered on top via a separate Dockerfile.
+# Has Perl, Amazon::Lambda::Runtime and the modules that it needs. Your
+# handler goes on top of it, with a Dockerfile of your own.
 #
-# Build: make alr-base
-# Usage: FROM alr-base:latest
+# Build: docker build -t perl-lambda-base - < Dockerfile
+# Usage: FROM perl-lambda-base
+#
+# See "Building an Image" in the documentation of Amazon::Lambda::Runtime.
 
 ########################################################################
 FROM debian:trixie-slim AS builder
 ########################################################################
 
-ARG RESOLVER="--resolver 02packages,https://cpan.openbedrock.net/orepan2"
+# the oldest version to install
+ARG ALR_VERSION="0"
+
+# cpm looks here first, then on CPAN
+ARG RESOLVER=""
 ARG EXTRA_BUILD_PACKAGES=""
 
 RUN apt-get update && \
@@ -24,14 +30,14 @@ RUN apt-get update && \
 WORKDIR /usr/src/app
 RUN mkdir -p /usr/src/app/local
 
-COPY cpanfile /usr/src/app
+RUN echo "requires 'Amazon::Lambda::Runtime', '${ALR_VERSION}';" > cpanfile
 
 # Only downloads are cached. If installed modules were, the image would have
-# old versions, and modules that are not in the cpanfile. cpm runs a
-# distribution's postamble only if it has --use-install-command.
+# old versions, and modules that it doesn't need. cpm runs a distribution's
+# postamble only if it has --use-install-command.
 RUN --mount=type=cache,target=/root/.perl-cpm/cache \
   cpm install --show-build-log-on-failure --use-install-command \
-    -L /usr/src/app/local ${RESOLVER}
+    -L /usr/src/app/local ${RESOLVER:+--resolver "${RESOLVER}"}
 
 ########################################################################
 FROM debian:trixie-slim

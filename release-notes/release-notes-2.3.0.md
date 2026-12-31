@@ -48,6 +48,12 @@ Other changes that you may notice:
 
 ## New
 
+### A Dockerfile
+
+The distribution now includes the `Dockerfile` for a base image that has Perl
+and the runtime. "Building an Image" in the documentation shows how to use it
+to build and deploy a function without `Amazon::Lambda::Runtime::Builder`.
+
 ### HTTP status, headers and cookies for streams
 
 ```perl

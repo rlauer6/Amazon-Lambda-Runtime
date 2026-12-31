@@ -10,6 +10,7 @@
   * [Text in Events](#text-in-events)
   * [Streaming Responses](#streaming-responses)
   * [AWS X-Ray](#aws-x-ray)
+  * [Building an Image](#building-an-image)
   * [Deploying](#deploying)
 * [METHODS](#methods)
   * [new](#new)
@@ -101,7 +102,8 @@ error. You can throw a string, an object or a reference. See
 standard Perl tooling. Every component is visible, documented, and
 replaceable. Install it into your container image from CPAN like any
 other module. Use `carton` or `cpanm` to install your dependencies.
-Customize the Dockerfile to build your image. Nothing is hidden behind a
+Customize the Dockerfile to build your image. See ["Building an Image"](#building-an-image).
+Nothing is hidden behind a
 pre-built base image or a layer ARN maintained by someone else.
 
 If you are evaluating Perl Lambda runtime options you may find other
@@ -229,10 +231,88 @@ For distributed tracing add `AWS::XRay` to your `cpanfile`:
 
 See [AWS::XRay](https://metacpan.org/pod/AWS%3A%3AXRay) on CPAN for full usage details.
 
+## Building an Image
+
+[Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) does all of this for you. To do it
+yourself, you need Docker and the AWS CLI.
+
+- 1. Build the base image
+
+    This distribution includes a `Dockerfile` for an image that has Perl,
+    `Amazon::Lambda::Runtime` and the modules that it needs. Copy it to your
+    project. You need [File::ShareDir](https://metacpan.org/pod/File%3A%3AShareDir) to find it:
+
+        cp $(perl -MFile::ShareDir=dist_file \
+          -e 'print dist_file(q{Amazon-Lambda-Runtime}, q{Dockerfile})') Dockerfile.base
+
+        docker build -t perl-lambda-base - < Dockerfile.base
+
+    This installs the latest version from CPAN. Use these build arguments to
+    change that:
+
+        --build-arg ALR_VERSION=2.3.0       # this version or later
+        --build-arg RESOLVER=02packages,https://cpan.example.com/orepan2
+
+    If your code needs other modules, add them to the `cpanfile` that
+    `Dockerfile.base` creates.
+
+- 2. Add your code
+
+    If your class is in `lib/MyLambda.pm`, this is your `Dockerfile`:
+
+        FROM perl-lambda-base
+
+        COPY lib /usr/src/app/local/lib/perl5
+
+        ENV LAMBDA_MODULE=MyLambda
+
+        docker build --provenance=false -t my-lambda .
+
+    Lambda does not accept an image that has the provenance data that Docker can
+    add.
+
+- 3. Put it in ECR
+
+    Use your own account number and region. The repository must be in the same
+    region as the function.
+
+        REGISTRY=123456789012.dkr.ecr.us-east-1.amazonaws.com
+
+        aws ecr create-repository --repository-name my-lambda
+
+        aws ecr get-login-password | \
+          docker login --username AWS --password-stdin $REGISTRY
+
+        docker tag my-lambda $REGISTRY/my-lambda:latest
+        docker push $REGISTRY/my-lambda:latest
+
+- 4. Create the function
+
+    You need a role that Lambda can use, with the
+    `AWSLambdaBasicExecutionRole` policy so that it can write its log.
+
+        aws lambda create-function --function-name my-lambda \
+          --package-type Image \
+          --code ImageUri=$REGISTRY/my-lambda:latest \
+          --role arn:aws:iam::123456789012:role/my-lambda-role
+
+    Add `--architectures arm64` if you built the image on an ARM computer, such
+    as a Mac with Apple silicon.
+
+- 5. Try it
+
+        aws lambda invoke --function-name my-lambda \
+          --cli-binary-format raw-in-base64-out --payload '{"id":1}' response.json
+
+    After you change your code, build and push the image again, and then:
+
+        aws lambda update-function-code --function-name my-lambda \
+          --image-uri $REGISTRY/my-lambda:latest
+
 ## Deploying
 
-Building, deploying, and configuring a Perl Lambda container image is
-handled by the companion [Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) distribution.
+Building, deploying, and configuring a Perl Lambda container image can also
+be left to the companion [Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) distribution.
 Run `alr-builder install` to scaffold a new project directory, then
 `alr-builder check` to verify that your tools and IAM permissions are in
 place before your first build. See [Amazon::Lambda::Runtime::Builder](https://metacpan.org/pod/Amazon%3A%3ALambda%3A%3ARuntime%3A%3ABuilder) for

@@ -685,7 +685,8 @@ C<Amazon::Lambda::Runtime> is a Perl Lambda runtime you build using
 standard Perl tooling. Every component is visible, documented, and
 replaceable. Install it into your container image from CPAN like any
 other module. Use C<carton> or C<cpanm> to install your dependencies.
-Customize the Dockerfile to build your image. Nothing is hidden behind a
+Customize the Dockerfile to build your image. See L</Building an Image>.
+Nothing is hidden behind a
 pre-built base image or a layer ARN maintained by someone else.
 
 If you are evaluating Perl Lambda runtime options you may find other
@@ -825,10 +826,92 @@ C<localhost:2000> - no additional HTTP dependencies are required.
 
 See L<AWS::XRay> on CPAN for full usage details.
 
+=head2 Building an Image
+
+L<Amazon::Lambda::Runtime::Builder> does all of this for you. To do it
+yourself, you need Docker and the AWS CLI.
+
+=over 4
+
+=item 1. Build the base image
+
+This distribution includes a F<Dockerfile> for an image that has Perl,
+C<Amazon::Lambda::Runtime> and the modules that it needs. Copy it to your
+project. You need L<File::ShareDir> to find it:
+
+ cp $(perl -MFile::ShareDir=dist_file \
+   -e 'print dist_file(q{Amazon-Lambda-Runtime}, q{Dockerfile})') Dockerfile.base
+
+ docker build -t perl-lambda-base - < Dockerfile.base
+
+This installs the latest version from CPAN. Use these build arguments to
+change that:
+
+ --build-arg ALR_VERSION=2.3.0       # this version or later
+ --build-arg RESOLVER=02packages,https://cpan.example.com/orepan2
+
+If your code needs other modules, add them to the F<cpanfile> that
+F<Dockerfile.base> creates.
+
+=item 2. Add your code
+
+If your class is in F<lib/MyLambda.pm>, this is your F<Dockerfile>:
+
+ FROM perl-lambda-base
+
+ COPY lib /usr/src/app/local/lib/perl5
+
+ ENV LAMBDA_MODULE=MyLambda
+
+ docker build --provenance=false -t my-lambda .
+
+Lambda does not accept an image that has the provenance data that Docker can
+add.
+
+=item 3. Put it in ECR
+
+Use your own account number and region. The repository must be in the same
+region as the function.
+
+ REGISTRY=123456789012.dkr.ecr.us-east-1.amazonaws.com
+
+ aws ecr create-repository --repository-name my-lambda
+
+ aws ecr get-login-password | \
+   docker login --username AWS --password-stdin $REGISTRY
+
+ docker tag my-lambda $REGISTRY/my-lambda:latest
+ docker push $REGISTRY/my-lambda:latest
+
+=item 4. Create the function
+
+You need a role that Lambda can use, with the
+C<AWSLambdaBasicExecutionRole> policy so that it can write its log.
+
+ aws lambda create-function --function-name my-lambda \
+   --package-type Image \
+   --code ImageUri=$REGISTRY/my-lambda:latest \
+   --role arn:aws:iam::123456789012:role/my-lambda-role
+
+Add C<--architectures arm64> if you built the image on an ARM computer, such
+as a Mac with Apple silicon.
+
+=item 5. Try it
+
+ aws lambda invoke --function-name my-lambda \
+   --cli-binary-format raw-in-base64-out --payload '{"id":1}' response.json
+
+After you change your code, build and push the image again, and then:
+
+ aws lambda update-function-code --function-name my-lambda \
+   --image-uri $REGISTRY/my-lambda:latest
+
+=back
+
 =head2 Deploying
 
-Building, deploying, and configuring a Perl Lambda container image is
-handled by the companion L<Amazon::Lambda::Runtime::Builder> distribution.
+Building, deploying, and configuring a Perl Lambda container image can also
+be left to the companion L<Amazon::Lambda::Runtime::Builder> distribution.
 Run C<alr-builder install> to scaffold a new project directory, then
 C<alr-builder check> to verify that your tools and IAM permissions are in
 place before your first build. See L<Amazon::Lambda::Runtime::Builder> for

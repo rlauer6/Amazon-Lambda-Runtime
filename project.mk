@@ -10,8 +10,11 @@ ALR_BASE_TAG       = $(PERL_VERSION)-debian-$(DEBIAN_RELEASE)
 
 ECR_REGION        ?= us-east-1
 
+# where to look for Amazon::Lambda::Runtime before CPAN
+ALR_BASE_RESOLVER ?= 02packages,https://cpan.openbedrock.net/orepan2
+
 ########################################################################
-$(PERL_VERSION_FILE): docker/Dockerfile
+$(PERL_VERSION_FILE): share/Dockerfile
 ########################################################################
 	$(NO_ECHO)echo "Detecting Perl version in debian:$(DEBIAN_RELEASE)..."; \
 	version=$$(docker run --rm debian:$(DEBIAN_RELEASE) /bin/bash -c \
@@ -23,15 +26,12 @@ $(PERL_VERSION_FILE): docker/Dockerfile
 	echo "$$version" > $@; \
 	echo "Perl version: $$version"
 
-# If you publish the same version again the cpanfile does not change, so
+# If you publish the same version again nothing in the build changes, so
 # Docker does not install it. Use: make alr-base NOCACHE=--no-cache
 .PHONY: alr-base
-alr-base: cpanfile $(PERL_VERSION_FILE) ## build and push the alr-base Lambda runtime image (maintainer only)
+alr-base: share/Dockerfile $(PERL_VERSION_FILE) ## build and push the alr-base Lambda runtime image (maintainer only)
 	$(NO_ECHO)test -n "$$(command -v alr-helper)" || { \
 	    echo "ERROR: alr-helper not found - install Amazon::Lambda::Runtime::Builder" >&2; exit 1; \
-	}; \
-	test -e docker/Dockerfile || { \
-	    echo "ERROR: docker/Dockerfile not found" >&2; exit 1; \
 	}; \
 	test -z "$(PERL_VERSION)" && { \
 	    echo "ERROR: $(PERL_VERSION_FILE) not found - run make $(PERL_VERSION_FILE)" >&2; exit 1; \
@@ -44,13 +44,12 @@ alr-base: cpanfile $(PERL_VERSION_FILE) ## build and push the alr-base Lambda ru
 	    echo "ERROR: could not determine ECR URI for $(ALR_BASE_IMAGE)" >&2; exit 1; \
 	}; \
 	alr-helper ecr-login $$ecr_uri; \
-	cp cpanfile docker/cpanfile; \
-	echo 'requires "Amazon::Lambda::Runtime", "$(VERSION)";' >>docker/cpanfile; \
 	docker build $(NOCACHE) \
+	    --build-arg ALR_VERSION="$(VERSION)" \
+	    --build-arg RESOLVER="$(ALR_BASE_RESOLVER)" \
 	    -t $(ALR_BASE_IMAGE):$(ALR_BASE_TAG) \
 	    -t $(ALR_BASE_IMAGE):latest \
-	    -f docker/Dockerfile docker/ || { rm -f docker/cpanfile; exit 1; }; \
-	rm -f docker/cpanfile; \
+	    - < share/Dockerfile || exit 1; \
 	docker tag $(ALR_BASE_IMAGE):latest          $$ecr_uri:latest; \
 	docker tag $(ALR_BASE_IMAGE):$(ALR_BASE_TAG) $$ecr_uri:$(ALR_BASE_TAG); \
 	docker push $$ecr_uri:latest; \

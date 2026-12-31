@@ -1,5 +1,20 @@
 Wed Dec 30 14:41:09 2026  Rob Lauer  <rclauer@gmail.com>
 
+	[2.3.0-4]:
+	* README.md: generated
+	* buildspec.yml: +share/Dockerfile
+	* docker/Dockerfile: moved to share/Dockerfile
+	- create the cpanfile, +ALR_VERSION, use CPAN by default
+	* project.mk
+	(alr-base): use share/Dockerfile, +ALR_BASE_RESOLVER
+	* release-notes/release-notes-2.3.0.md: Dockerfile
+
+	[code]:
+	* lib/Amazon/Lambda/Runtime.pm.in: pod, how to build an image
+
+	[tests]:
+	* t/dockerfile.t: new
+
 	[2.3.0-3]:
 	* docker/Dockerfile
 	- install in an empty directory, cache only the downloads
